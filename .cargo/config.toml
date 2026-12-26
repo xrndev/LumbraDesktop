@@ -1,0 +1,3 @@
+[build]
+# Limita la RAM usada al compilar Slint en equipos de 16 GB.
+jobs = 6

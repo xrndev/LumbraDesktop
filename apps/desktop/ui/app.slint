@@ -1,0 +1,103 @@
+import { Theme, Icons } from "theme.slint";
+import { Icon } from "widgets.slint";
+import { HomePage, BrowsePage, SearchPage, LibraryPage, DetailsPage, SourcesPage, AddonsPage, SettingsPage, ProfilesPage, DownloadsPage } from "pages.slint";
+import { PlayerPage } from "player.slint";
+import { ListsPanel } from "lists.slint";
+import { OptionsPanel, ServicesPanel, PinPanel, CastPanel } from "panels.slint";
+import { Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Str, Downloads, Cast } from "backend.slint";
+export { Theme, Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Str, Downloads, Cast }
+
+component NavBar inherits Rectangle {
+    property <bool> open: Ui.nav;
+    // Un perfil infantil no ve Addons ni Ajustes.
+    property <[{icon: string, label: string, page: Page}]> items: Ui.kids ? [
+        { icon: Icons.home, label: @tr("Inicio"), page: Page.home },
+        { icon: Icons.explore, label: @tr("Explorar"), page: Page.browse },
+        { icon: Icons.search, label: @tr("Buscar"), page: Page.search },
+        { icon: Icons.library, label: @tr("Biblioteca"), page: Page.library },
+        { icon: Icons.download, label: @tr("Descargas"), page: Page.downloads },
+        { icon: Icons.profile, label: @tr("Perfiles"), page: Page.profiles },
+    ] : [
+        { icon: Icons.home, label: @tr("Inicio"), page: Page.home },
+        { icon: Icons.explore, label: @tr("Explorar"), page: Page.browse },
+        { icon: Icons.search, label: @tr("Buscar"), page: Page.search },
+        { icon: Icons.library, label: @tr("Biblioteca"), page: Page.library },
+        { icon: Icons.download, label: @tr("Descargas"), page: Page.downloads },
+        { icon: Icons.addons, label: @tr("Addons"), page: Page.addons },
+        { icon: Icons.settings, label: @tr("Ajustes"), page: Page.settings },
+        { icon: Icons.profile, label: @tr("Perfiles"), page: Page.profiles },
+    ];
+    property <int> pick;
+    // En ventanas bajas los botones se juntan.
+    property <length> step: min(66px, (root.height - 96px) / 8);
+    background: Theme.bg;
+    changed open => { if (self.open) { scope.focus(); } }
+    scope := FocusScope {
+        width: 0px; height: 0px;
+        key-pressed(e) => {
+            if (e.text == Key.UpArrow) { root.pick = max(0, root.pick - 1); return accept; }
+            if (e.text == Key.DownArrow) { root.pick = min(root.items.length - 1, root.pick + 1); return accept; }
+            if (e.text == Key.RightArrow || e.text == Key.Escape) { Ui.nav = false; return accept; }
+            if (e.text == Key.Return && root.pick < root.items.length) { Ui.nav = false; Ui.go(root.items[root.pick].page); return accept; }
+            reject
+        }
+    }
+    Rectangle { y: 30px; width: 36px; height: 36px; border-radius: 12px; background: Theme.accent; Icon { path: Icons.play; width: 18px; tint: Theme.on-accent; } }
+    for item[i] in items: Rectangle {
+        x: 10px; y: 88px + i * root.step; width: parent.width - 20px; height: root.step - 2px; border-radius: 16px;
+        property <bool> here: Ui.page == item.page;
+        init => { if (self.here) { root.pick = i; } }
+        changed here => { if (self.here) { root.pick = i; } }
+        accessible-role: button; accessible-label: item.label;
+        accessible-action-default => { Ui.go(item.page); }
+        background: Ui.nav && root.pick == i ? Theme.raised : nt.has-hover ? Theme.surface : transparent;
+        border-width: Ui.nav && root.pick == i ? 2px : 0px; border-color: Theme.ember;
+        Icon { y: (root.step - 44px) / 2; path: item.icon; tint: here ? Theme.ember : Theme.muted; }
+        Text { y: (root.step - 44px) / 2 + 29px; text: item.label; width: parent.width; horizontal-alignment: center; overflow: elide; color: here ? Theme.text : Theme.muted; font-size: 11px; font-weight: 600; }
+        nt := TouchArea { mouse-cursor: pointer; clicked => { Ui.nav = false; Ui.go(item.page); } }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Lumbra";
+    icon: @image-url("../assets/icon.svg");
+    preferred-width: 1360px; preferred-height: 820px; min-width: Ui.floating ? 300px : 860px; min-height: Ui.floating ? 170px : 560px;
+    always-on-top: Ui.floating;
+    background: black;
+    default-font-size: 15px;
+    // Carátulas que caben en una fila; Rust lo usa para repartir la cuadrícula.
+    out property <int> columns: max(1, floor((root.width - Theme.nav - Theme.gutter) / (Theme.card-w + Theme.gap)));
+
+    FocusScope {
+        // Un clic en una zona vacía no debe quitar el teclado a la pantalla.
+        focus-on-click: false;
+        // Atajos globales: solo llegan aquí las teclas que nadie ha usado.
+        key-pressed(e) => {
+            if (e.text == "f" || e.text == Key.F11) { Ui.fullscreen(); return accept; }
+            reject
+        }
+        if Ui.page != Page.player: NavBar { x: 0; width: Theme.nav; }
+        if Ui.page == Page.home: HomePage { x: Theme.nav; width: root.width - Theme.nav; }
+        if Ui.page == Page.browse: BrowsePage { x: Theme.nav; width: root.width - Theme.nav; }
+        if Ui.page == Page.search: SearchPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if Ui.page == Page.library: LibraryPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if Ui.page == Page.details: DetailsPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if Ui.page == Page.sources: SourcesPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if Ui.page == Page.addons: AddonsPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if Ui.page == Page.downloads: DownloadsPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if Ui.page == Page.settings: SettingsPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if Ui.page == Page.profiles: ProfilesPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if Ui.page == Page.player: PlayerPage { }
+        if Lists.open: ListsPanel { }
+        if Browse.open: OptionsPanel { }
+        if Services.open: ServicesPanel { }
+        if Pin.open: PinPanel { }
+        if Cast.open: CastPanel { }
+    }
+    Rectangle {
+        y: root.height - self.height - 34px; width: min(toast.preferred-width + 52px, root.width - 80px); height: 50px; border-radius: 25px;
+        background: Theme.raised; opacity: Ui.toast == "" ? 0 : 1; visible: self.opacity > 0;
+        animate opacity { duration: Theme.smooth; }
+        toast := Text { width: min(self.preferred-width, parent.width - 40px); text: Ui.toast; color: Theme.text; font-size: 15px; font-weight: 600; overflow: elide; }
+    }
+}

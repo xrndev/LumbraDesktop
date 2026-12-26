@@ -1,0 +1,233 @@
+# Una línea por texto. La primera columna es el texto original (español de España).
+# "=" significa igual que el original. El orden de los idiomas es el de la línea siguiente.
+es | es_419 | en | pt | fr | it | de
+Activado | = | On | Ativado | Activé | Attivo | Aktiviert
+Addons | = | = | = | = | = | =
+Addons y plugins | = | Addons and plugins | Addons e plugins | Addons et plugins | Addon e plugin | Addons und Plugins
+Ajustes | Ajustes | Settings | Configurações | Réglages | Impostazioni | Einstellungen
+Alemán | = | German | Alemão | Allemand | Tedesco | Deutsch
+Aquí aparecerá lo que guardes y lo que dejes a medias. | = | What you save and what you leave half-watched will appear here. | Aqui aparecerá o que você salvar e o que deixar pela metade. | Ce que vous enregistrez et ce que vous n'avez pas terminé apparaîtra ici. | Qui appariranno i titoli salvati e quelli lasciati a metà. | Hier erscheinen gespeicherte und angefangene Titel.
+Audio | = | = | Áudio | = | = | =
+Audio y subtítulos | = | Audio and subtitles | Áudio e legendas | Audio et sous-titres | Audio e sottotitoli | Audio und Untertitel
+Audio: {} | = | = | Áudio: {} | Audio : {} | = | =
+Avanzar 10 segundos | Adelantar 10 segundos | Forward 10 seconds | Avançar 10 segundos | Avancer de 10 secondes | Avanti di 10 secondi | 10 Sekunden vor
+Añade addons o plugins de fuentes, o cambia los filtros de arriba. | Agrega addons o plugins de fuentes, o cambia los filtros de arriba. | Add source addons or plugins, or change the filters above. | Adicione addons ou plugins de fontes, ou mude os filtros acima. | Ajoutez des addons ou plugins de sources, ou modifiez les filtres ci-dessus. | Aggiungi addon o plugin di fonti, o cambia i filtri qui sopra. | Füge Quellen-Addons oder Plugins hinzu oder ändere die Filter oben.
+Añadido correctamente | Agregado correctamente | Added successfully | Adicionado com sucesso | Ajouté | Aggiunto correttamente | Erfolgreich hinzugefügt
+Añadir | Agregar | Add | Adicionar | Ajouter | Aggiungi | Hinzufügen
+Biblioteca | = | Library | = | Bibliothèque | Libreria | Bibliothek
+Busca películas y series | = | Search movies and series | Buscar filmes e séries | Rechercher des films et séries | Cerca film e serie | Filme und Serien suchen
+Buscar | = | Search | = | Recherche | Cerca | Suche
+Cada perfil tiene su biblioteca, su historial y sus ajustes. | Cada perfil tiene su biblioteca, su historial y su configuración. | Each profile has its own library, history and settings. | Cada perfil tem sua biblioteca, seu histórico e suas configurações. | Chaque profil a sa bibliothèque, son historique et ses réglages. | Ogni profilo ha la sua libreria, la sua cronologia e le sue impostazioni. | Jedes Profil hat eigene Bibliothek, Verlauf und Einstellungen.
+Cerrar | = | Close | Fechar | Fermer | Chiudi | Schließen
+Clave correcta | = | Key accepted | Chave correta | Clé valide | Chiave corretta | Schlüssel akzeptiert
+Clave de TMDB | = | TMDB key | Chave do TMDB | Clé TMDB | Chiave TMDB | TMDB-Schlüssel
+Compatible con addons de Stremio y con repositorios de plugins. Instala solo los de confianza. | = | Works with Stremio addons and plugin repositories. Only install ones you trust. | Compatível com addons do Stremio e repositórios de plugins. Instale apenas os confiáveis. | Compatible avec les addons Stremio et les dépôts de plugins. N'installez que ceux de confiance. | Compatibile con gli addon di Stremio e i repository di plugin. Installa solo quelli affidabili. | Kompatibel mit Stremio-Addons und Plugin-Repositorys. Installiere nur vertrauenswürdige.
+Continuar | = | Resume | = | Reprendre | Riprendi | Fortsetzen
+Desactivado | = | Off | Desativado | Désactivé | Disattivo | Deaktiviert
+Destacadas | = | Featured | Destaques | À la une | In evidenza | Empfohlen
+El servicio debrid aún no tiene este archivo. Prueba otra fuente. | = | The debrid service does not have this file yet. Try another source. | O serviço debrid ainda não tem este arquivo. Tente outra fonte. | Le service debrid n'a pas encore ce fichier. Essayez une autre source. | Il servizio debrid non ha ancora questo file. Prova un'altra fonte. | Der Debrid-Dienst hat diese Datei noch nicht. Versuche eine andere Quelle.
+En tu biblioteca | = | In your library | Na sua biblioteca | Dans votre bibliothèque | Nella tua libreria | In deiner Bibliothek
+Esa dirección no es un addon ni un repositorio de plugins válido | = | That address is not a valid addon or plugin repository | Esse endereço não é um addon nem um repositório de plugins válido | Cette adresse n'est pas un addon ni un dépôt de plugins valide | Questo indirizzo non è un addon o un repository di plugin valido | Diese Adresse ist kein gültiges Addon oder Plugin-Repository
+Esa fuente no contiene el vídeo pedido | Esa fuente no contiene el video pedido | That source does not contain the requested video | Essa fonte não contém o vídeo pedido | Cette source ne contient pas la vidéo demandée | Questa fonte non contiene il video richiesto | Diese Quelle enthält das gewünschte Video nicht
+Español (España) | = | Spanish (Spain) | Espanhol (Espanha) | Espagnol (Espagne) | Spagnolo (Spagna) | Spanisch (Spanien)
+Español (Latinoamérica) | = | Spanish (Latin America) | Espanhol (América Latina) | Espagnol (Amérique latine) | Spagnolo (America Latina) | Spanisch (Lateinamerika)
+Español (sin confirmar) | = | Spanish (unconfirmed) | Espanhol (não confirmado) | Espagnol (non confirmé) | Spagnolo (non confermato) | Spanisch (unbestätigt)
+Especiales | = | Specials | Especiais | Épisodes spéciaux | Speciali | Specials
+Esta fuente necesita un servicio debrid. Configúralo en Ajustes. | Esta fuente necesita un servicio debrid. Configúralo en Ajustes. | This source needs a debrid service. Set one up in Settings. | Esta fonte precisa de um serviço debrid. Configure em Configurações. | Cette source nécessite un service debrid. Configurez-le dans les Réglages. | Questa fonte richiede un servizio debrid. Configuralo nelle Impostazioni. | Diese Quelle benötigt einen Debrid-Dienst. Richte ihn in den Einstellungen ein.
+Este tipo de enlace no es compatible | = | This kind of link is not supported | Este tipo de link não é compatível | Ce type de lien n'est pas pris en charge | Questo tipo di link non è supportato | Diese Art von Link wird nicht unterstützt
+Fichas en tu idioma. También la necesitan los plugins. | = | Descriptions in your language. Plugins need it too. | Fichas no seu idioma. Os plugins também precisam dela. | Fiches dans votre langue. Les plugins en ont aussi besoin. | Schede nella tua lingua. Serve anche ai plugin. | Beschreibungen in deiner Sprache. Auch Plugins benötigen ihn.
+Fondo en los subtítulos | = | Subtitle background | Fundo nas legendas | Fond des sous-titres | Sfondo dei sottotitoli | Untertitel-Hintergrund
+Francés | = | French | Francês | Français | Francese | Französisch
+Fuentes | = | Sources | Fontes | Sources | Fonti | Quellen
+General | = | = | Geral | Général | Generale | Allgemein
+Guardada | = | Saved | Salva | Enregistrée | Salvata | Gespeichert
+Guardar | = | Save | Salvar | Enregistrer | Salva | Speichern
+Hasta {} | = | Up to {} | Até {} | Jusqu'à {} | Fino a {} | Bis {}
+Historial | = | History | Histórico | Historique | Cronologia | Verlauf
+Idioma de audio preferido | = | Preferred audio language | Idioma de áudio preferido | Langue audio préférée | Lingua audio preferita | Bevorzugte Audiosprache
+Idioma de la aplicación | = | App language | Idioma do aplicativo | Langue de l'application | Lingua dell'app | App-Sprache
+Idioma de subtítulos | = | Subtitle language | Idioma das legendas | Langue des sous-titres | Lingua dei sottotitoli | Untertitelsprache
+Inglés | = | English | Inglês | Anglais | Inglese | Englisch
+Inicio | = | Home | Início | Accueil | Home | Start
+Ir a Addons | = | Go to Addons | Ir para Addons | Aller aux Addons | Vai agli Addon | Zu den Addons
+Italiano | = | Italian | = | Italien | = | Italienisch
+Japonés | = | Japanese | Japonês | Japonais | Giapponese | Japanisch
+La clave no es válida | = | The key is not valid | A chave não é válida | La clé n'est pas valide | La chiave non è valida | Der Schlüssel ist ungültig
+Las fuentes que no indican idioma se siguen mostrando. | = | Sources that do not state a language are still shown. | As fontes que não indicam idioma continuam aparecendo. | Les sources sans langue indiquée restent affichées. | Le fonti senza lingua indicata restano visibili. | Quellen ohne Sprachangabe werden weiterhin angezeigt.
+Metadatos | = | Metadata | Metadados | Métadonnées | Metadati | Metadaten
+Mostrar grabaciones de cine (CAM) | = | Show cinema recordings (CAM) | Mostrar gravações de cinema (CAM) | Afficher les enregistrements en salle (CAM) | Mostra registrazioni al cinema (CAM) | Kinomitschnitte anzeigen (CAM)
+Negro puro (OLED) | = | Pure black (OLED) | Preto puro (OLED) | Noir pur (OLED) | Nero puro (OLED) | Reines Schwarz (OLED)
+Ninguno | = | None | Nenhum | Aucun | Nessuno | Keine
+No | = | = | Não | Non | = | Nein
+No hay fuentes con estos filtros | = | No sources match these filters | Nenhuma fonte com estes filtros | Aucune source avec ces filtres | Nessuna fonte con questi filtri | Keine Quellen mit diesen Filtern
+No hay resultados | = | No results | Nenhum resultado | Aucun résultat | Nessun risultato | Keine Ergebnisse
+No se ha podido guardar la clave en el sistema | No se pudo guardar la clave en el sistema | The key could not be saved on this system | Não foi possível salvar a chave no sistema | Impossible d'enregistrer la clé dans le système | Impossibile salvare la chiave nel sistema | Der Schlüssel konnte nicht gespeichert werden
+No se ha podido reproducir. Prueba otra fuente. | No se pudo reproducir. Prueba otra fuente. | Could not play this. Try another source. | Não foi possível reproduzir. Tente outra fonte. | Lecture impossible. Essayez une autre source. | Impossibile riprodurre. Prova un'altra fonte. | Wiedergabe nicht möglich. Versuche eine andere Quelle.
+Nombre del nuevo perfil | = | New profile name | Nome do novo perfil | Nom du nouveau profil | Nome del nuovo profilo | Name des neuen Profils
+Ocultar otros idiomas | = | Hide other languages | Ocultar outros idiomas | Masquer les autres langues | Nascondi altre lingue | Andere Sprachen ausblenden
+Pantalla completa | = | Fullscreen | Tela cheia | Plein écran | Schermo intero | Vollbild
+Pausar | = | Pause | = | Pause | Pausa | Pause
+Pega la dirección del manifiesto | = | Paste the manifest address | Cole o endereço do manifesto | Collez l'adresse du manifeste | Incolla l'indirizzo del manifest | Manifest-Adresse einfügen
+Películas | = | Movies | Filmes | Films | Film | Filme
+Perfiles | = | Profiles | Perfis | Profils | Profili | Profile
+Pista | = | Track | Faixa | Piste | Traccia | Spur
+Popular | Populares | = | Populares | Populaires | Popolari | Beliebt
+Portugués | = | Portuguese | Português | Portugais | Portoghese | Portugiesisch
+Portugués (Brasil) | = | Portuguese (Brazil) | Português (Brasil) | Portugais (Brésil) | Portoghese (Brasile) | Portugiesisch (Brasilien)
+Preparando la reproducción… | = | Preparing playback… | Preparando a reprodução… | Préparation de la lecture… | Preparazione della riproduzione… | Wiedergabe wird vorbereitet…
+Principal | = | Main | = | Principal | Principale | Hauptprofil
+Quitar | = | Remove | Remover | Retirer | Rimuovi | Entfernen
+Reintentar | = | Retry | Tentar de novo | Réessayer | Riprova | Erneut versuchen
+Reproducir | = | Play | Reproduzir | Lecture | Riproduci | Abspielen
+Reproducir el siguiente episodio | = | Play the next episode | Reproduzir o próximo episódio | Lire l'épisode suivant | Riproduci l'episodio successivo | Nächste Folge abspielen
+Reproductor | = | Player | = | Lecteur | Lettore | Player
+Reproductor externo | = | External player | Reprodutor externo | Lecteur externe | Lettore esterno | Externer Player
+Resolución máxima | = | Maximum resolution | Resolução máxima | Résolution maximale | Risoluzione massima | Maximale Auflösung
+Retroceder 10 segundos | = | Back 10 seconds | Voltar 10 segundos | Reculer de 10 secondes | Indietro di 10 secondi | 10 Sekunden zurück
+Ruta del programa. Déjalo vacío para usar el reproductor de Lumbra. | = | Path to the program. Leave empty to use Lumbra's player. | Caminho do programa. Deixe vazio para usar o reprodutor do Lumbra. | Chemin du programme. Laissez vide pour utiliser le lecteur de Lumbra. | Percorso del programma. Lascia vuoto per usare il lettore di Lumbra. | Programmpfad. Leer lassen, um den Lumbra-Player zu verwenden.
+Se activan solos cuando el audio no está en tu idioma. | = | Turned on automatically when the audio is not in your language. | Ativadas sozinhas quando o áudio não está no seu idioma. | Activés automatiquement quand l'audio n'est pas dans votre langue. | Si attivano da soli quando l'audio non è nella tua lingua. | Werden automatisch aktiviert, wenn der Ton nicht in deiner Sprache ist.
+Se guarda cifrada en el sistema. | = | Stored encrypted on this system. | Fica criptografada no sistema. | Enregistrée chiffrée dans le système. | Salvata cifrata nel sistema. | Wird verschlüsselt im System gespeichert.
+Seguir viendo | = | Continue watching | Continuar assistindo | Reprendre la lecture | Continua a guardare | Weiterschauen
+Segundo idioma de audio | = | Second audio language | Segundo idioma de áudio | Deuxième langue audio | Seconda lingua audio | Zweite Audiosprache
+Series | = | = | Séries | Séries | Serie | Serien
+Servicios debrid | = | Debrid services | Serviços debrid | Services debrid | Servizi debrid | Debrid-Dienste
+Siguiente episodio | = | Next episode | Próximo episódio | Épisode suivant | Episodio successivo | Nächste Folge
+Sin conexión. Comprueba tu red y vuelve a intentarlo. | = | No connection. Check your network and try again. | Sem conexão. Verifique sua rede e tente de novo. | Pas de connexion. Vérifiez votre réseau et réessayez. | Nessuna connessione. Controlla la rete e riprova. | Keine Verbindung. Prüfe dein Netzwerk und versuche es erneut.
+Sin configurar | = | Not set up | Não configurado | Non configuré | Non configurato | Nicht eingerichtet
+Solo en caché | = | Cached only | Só em cache | En cache uniquement | Solo in cache | Nur im Cache
+Solo fuentes en caché | = | Cached sources only | Só fontes em cache | Sources en cache uniquement | Solo fonti in cache | Nur Quellen im Cache
+Subtítulos | = | Subtitles | Legendas | Sous-titres | Sottotitoli | Untertitel
+Sí | = | Yes | Sim | Oui | Sì | Ja
+Tamaño de los subtítulos | = | Subtitle size | Tamanho das legendas | Taille des sous-titres | Dimensione dei sottotitoli | Untertitelgröße
+Tamaño máximo | = | Maximum size | Tamanho máximo | Taille maximale | Dimensione massima | Maximale Größe
+Temporada {} | = | Season {} | = | Saison {} | Stagione {} | Staffel {}
+Todos | = | All | = | Toutes | Tutte | Alle
+{} fuentes | = | {} sources | {} fontes | {} sources | {} fonti | {} Quellen
+{} necesitan debrid | = | {} need debrid | {} precisam de debrid | {} nécessitent debrid | {} richiedono debrid | {} benötigen Debrid
+{} ocultas por los filtros | = | {} hidden by the filters | {} ocultas pelos filtros | {} masquées par les filtres | {} nascoste dai filtri | {} durch Filter ausgeblendet
+¿Quién está viendo? | = | Who's watching? | Quem está assistindo? | Qui regarde ? | Chi sta guardando? | Wer schaut gerade?
+Lo más visto de la semana | = | Most watched this week | Mais vistos da semana | Les plus vus de la semaine | I più visti della settimana | Meistgesehen diese Woche
+Recién añadido | = | Recently added | Adicionados recentemente | Ajouts récents | Aggiunti di recente | Neu hinzugefügt
+en caché | = | cached | em cache | en cache | in cache | im Cache
+descargar | = | download | baixar | télécharger | scaricare | herunterladen
+Este español es latino | = | This Spanish is Latin American | Este espanhol é latino-americano | Cet espagnol est d'Amérique latine | Questo spagnolo è latinoamericano | Dieses Spanisch ist lateinamerikanisch
+Este español es de España | = | This Spanish is from Spain | Este espanhol é da Espanha | Cet espagnol est d'Espagne | Questo spagnolo è di Spagna | Dieses Spanisch ist aus Spanien
+Se recordará para este archivo | = | It will be remembered for this file | Será lembrado para este arquivo | Mémorisé pour ce fichier | Verrà ricordato per questo file | Wird für diese Datei gemerkt
+Plataformas en el inicio | = | Platforms on the home screen | Plataformas no início | Plateformes à l'accueil | Piattaforme nella home | Plattformen auf der Startseite
+Catálogos de JustWatch, según tu país. | = | Catalogs from JustWatch, based on your country. | Catálogos do JustWatch, conforme o seu país. | Catalogues de JustWatch, selon votre pays. | Cataloghi di JustWatch, in base al tuo paese. | Kataloge von JustWatch, je nach Land.
+Mis listas | = | My lists | Minhas listas | Mes listes | Le mie liste | Meine Listen
+Guardar en… | = | Save to… | Salvar em… | Enregistrer dans… | Salva in… | Speichern in…
+Nueva lista | = | New list | Nova lista | Nouvelle liste | Nuova lista | Neue Liste
+¿Seguro? | = | Sure? | Certeza? | Sûr ? | Sicuro? | Sicher?
+Origen: {} | = | Origin: {} | Origem: {} | Origine : {} | Origine: {} | Quelle: {}
+Ver todo | = | See all | Ver tudo | Tout voir | Vedi tutto | Alle ansehen
+Explorar | = | Explore | Explorar | Explorer | Esplora | Entdecken
+Elige una opción | = | Choose an option | Escolha uma opção | Choisissez une option | Scegli un'opzione | Option wählen
+Elegir plataformas | = | Choose platforms | Escolher plataformas | Choisir les plateformes | Scegli le piattaforme | Plattformen wählen
+Izquierda y derecha cambian el orden. | = | Left and right change the order. | Esquerda e direita mudam a ordem. | Gauche et droite changent l'ordre. | Sinistra e destra cambiano l'ordine. | Links und rechts ändern die Reihenfolge.
+Elegir fuente | = | Choose source | Escolher fonte | Choisir la source | Scegli la fonte | Quelle wählen
+Infantil | = | Kids | Infantil | Enfant | Bambini | Kinder
+Quitar PIN | = | Remove PIN | Remover PIN | Retirer le PIN | Rimuovi PIN | PIN entfernen
+Poner PIN | = | Set PIN | Definir PIN | Définir un PIN | Imposta PIN | PIN festlegen
+Siguiente episodio en {} | = | Next episode in {} | Próximo episódio em {} | Épisode suivant dans {} | Prossimo episodio tra {} | Nächste Folge in {}
+Ver ahora | = | Watch now | Ver agora | Regarder | Guarda ora | Jetzt ansehen
+Quedarme aquí | = | Stay here | Ficar aqui | Rester ici | Resta qui | Hier bleiben
+Episodios nuevos | = | New episodes | Episódios novos | Nouveaux épisodes | Nuovi episodi | Neue Folgen
+Plataforma | = | Platform | Plataforma | Plateforme | Piattaforma | Plattform
+Tipo | = | Type | Tipo | Type | Tipo | Art
+Género | = | Genre | Gênero | Genre | Genere | Genre
+Año | = | Year | Ano | Année | Anno | Jahr
+Nota | = | Rating | Nota | Note | Voto | Bewertung
+Orden | = | Sort | Ordem | Tri | Ordine | Sortierung
+Más reciente | = | Newest | Mais recente | Plus récent | Più recente | Neueste
+Buscando la mejor fuente… | = | Finding the best source… | Procurando a melhor fonte… | Recherche de la meilleure source… | Cerco la fonte migliore… | Beste Quelle wird gesucht…
+Ninguna fuente lista confirma tu idioma. Elige tú. | = | No ready source confirms your language. Choose one yourself. | Nenhuma fonte pronta confirma o seu idioma. Escolha você. | Aucune source prête ne confirme votre langue. À vous de choisir. | Nessuna fonte pronta conferma la tua lingua. Scegli tu. | Keine bereite Quelle bestätigt deine Sprache. Bitte selbst wählen.
+Saltar cabecera | = | Skip intro | Pular abertura | Passer l'intro | Salta la sigla | Intro überspringen
+Saltar resumen | = | Skip recap | Pular resumo | Passer le résumé | Salta il riassunto | Rückblick überspringen
+Cabecera saltada | = | Intro skipped | Abertura pulada | Intro passée | Sigla saltata | Intro übersprungen
+Mostrar botón | = | Show button | Mostrar botão | Afficher le bouton | Mostra pulsante | Schaltfläche anzeigen
+Automático | = | Automatic | Automático | Automatique | Automatico | Automatisch
+Retrasar subtítulos | = | Delay subtitles | Atrasar legendas | Retarder les sous-titres | Ritarda sottotitoli | Untertitel verzögern
+Adelantar subtítulos | = | Advance subtitles | Adiantar legendas | Avancer les sous-titres | Anticipa sottotitoli | Untertitel vorziehen
+Subtítulos más grandes | = | Larger subtitles | Legendas maiores | Sous-titres plus grands | Sottotitoli più grandi | Größere Untertitel
+Subtítulos más pequeños | = | Smaller subtitles | Legendas menores | Sous-titres plus petits | Sottotitoli più piccoli | Kleinere Untertitel
+Blanco | = | White | Branco | Blanc | Bianco | Weiß
+Amarillo | = | Yellow | Amarelo | Jaune | Giallo | Gelb
+Azul claro | = | Light blue | Azul-claro | Bleu clair | Azzurro | Hellblau
+Gris | = | Grey | Cinza | Gris | Grigio | Grau
+Averiguarlo por la voz | = | Find out from the voices | Descobrir pela voz | Déterminer par la voix | Scoprilo dalla voce | Anhand der Stimmen erkennen
+Escucha unos minutos del vídeo | = | Listens to a few minutes of the video | Ouve alguns minutos do vídeo | Écoute quelques minutes de la vidéo | Ascolta alcuni minuti del video | Hört ein paar Minuten des Videos
+Descarga antes el reconocimiento de voz en Ajustes | = | Download voice recognition in Settings first | Baixe antes o reconhecimento de voz em Ajustes | Téléchargez d'abord la reconnaissance vocale dans les réglages | Scarica prima il riconoscimento vocale nelle impostazioni | Lade zuerst die Spracherkennung in den Einstellungen
+Escuchando… Puedes seguir viendo el vídeo | = | Listening… You can keep watching | Ouvindo… Você pode continuar vendo | Écoute en cours… Vous pouvez continuer à regarder | In ascolto… Puoi continuare a guardare | Hört zu… Du kannst weiterschauen
+Según la voz | = | From the voices | Pela voz | D'après la voix | Secondo la voce | Laut den Stimmen
+No se ha podido distinguir por la voz | = | The voices were not conclusive | Não foi possível distinguir pela voz | Impossible à déterminer par la voix | Impossibile distinguerlo dalla voce | Anhand der Stimmen nicht erkennbar
+Elige un PIN de 4 a 8 números | = | Choose a PIN of 4 to 8 digits | Escolha um PIN de 4 a 8 números | Choisissez un PIN de 4 à 8 chiffres | Scegli un PIN da 4 a 8 cifre | Wähle eine PIN mit 4 bis 8 Ziffern
+Escribe el PIN de este perfil | = | Enter this profile's PIN | Digite o PIN deste perfil | Saisissez le PIN de ce profil | Inserisci il PIN di questo profilo | PIN dieses Profils eingeben
+Tiene que tener entre 4 y 8 números | = | It must have 4 to 8 digits | Deve ter de 4 a 8 números | Il doit comporter de 4 à 8 chiffres | Deve avere da 4 a 8 cifre | Sie muss 4 bis 8 Ziffern haben
+PIN incorrecto | = | Wrong PIN | PIN incorreto | PIN incorrect | PIN errato | Falsche PIN
+Entra antes en un perfil que no sea infantil | = | Open a profile that is not a kids profile first | Entre antes em um perfil que não seja infantil | Ouvrez d'abord un profil qui n'est pas enfant | Entra prima in un profilo non per bambini | Öffne zuerst ein Profil, das kein Kinderprofil ist
+Pon un PIN a los demás perfiles para que no se pueda salir del infantil | = | Set a PIN on the other profiles so kids cannot leave theirs | Defina um PIN nos outros perfis para que não se possa sair do infantil | Mettez un PIN aux autres profils pour empêcher de quitter le profil enfant | Imposta un PIN agli altri profili per impedire di uscire da quello per bambini | Lege für die anderen Profile eine PIN fest, damit Kinder ihres nicht verlassen können
+Copia guardada | = | Backup saved | Cópia salva | Sauvegarde enregistrée | Backup salvato | Sicherung gespeichert
+Copia restaurada | = | Backup restored | Cópia restaurada | Sauvegarde restaurée | Backup ripristinato | Sicherung wiederhergestellt
+Conectado | = | Connected | Conectado | Connecté | Connesso | Verbunden
+Conectar | = | Connect | Conectar | Connecter | Connetti | Verbinden
+Escribe antes el identificador y el secreto de tu aplicación de Trakt | = | Enter your Trakt app's ID and secret first | Digite antes o identificador e o segredo do seu aplicativo Trakt | Saisissez d'abord l'identifiant et le secret de votre application Trakt | Inserisci prima l'ID e il segreto della tua app Trakt | Gib zuerst ID und Secret deiner Trakt-App ein
+Trakt ha retirado el permiso. Vuelve a conectarlo en Ajustes. | = | Trakt revoked access. Connect again in Settings. | O Trakt retirou a permissão. Conecte de novo em Ajustes. | Trakt a retiré l'autorisation. Reconnectez-le dans les réglages. | Trakt ha revocato l'accesso. Ricollegalo nelle impostazioni. | Trakt hat den Zugriff entzogen. Verbinde es in den Einstellungen neu.
+Las actualizaciones aún no están disponibles | = | Updates are not available yet | As atualizações ainda não estão disponíveis | Les mises à jour ne sont pas encore disponibles | Gli aggiornamenti non sono ancora disponibili | Updates sind noch nicht verfügbar
+Hay una versión nueva en Ajustes: | = | New version available in Settings: | Há uma nova versão em Ajustes: | Nouvelle version dans les réglages : | Nuova versione nelle impostazioni: | Neue Version in den Einstellungen:
+Ya tienes la última versión | = | You have the latest version | Você já tem a última versão | Vous avez la dernière version | Hai già l'ultima versione | Du hast die neueste Version
+Descargando… | = | Downloading… | Baixando… | Téléchargement… | Download in corso… | Wird heruntergeladen…
+Instalado | = | Installed | Instalado | Installé | Installato | Installiert
+Copia de seguridad | = | Backup | Cópia de segurança | Sauvegarde | Backup | Sicherung
+Buscar actualizaciones | = | Check for updates | Buscar atualizações | Rechercher des mises à jour | Cerca aggiornamenti | Nach Updates suchen
+Reproducir la mejor fuente sin preguntar | = | Play the best source without asking | Reproduzir a melhor fonte sem perguntar | Lire la meilleure source sans demander | Riproduci la fonte migliore senza chiedere | Beste Quelle ohne Nachfrage abspielen
+Solo si está lista y en tu idioma confirmado. Si no, eliges tú. | = | Only if it is ready and confirmed in your language. Otherwise you choose. | Só se estiver pronta e no seu idioma confirmado. Senão, você escolhe. | Seulement si elle est prête et confirmée dans votre langue. Sinon, vous choisissez. | Solo se è pronta e confermata nella tua lingua. Altrimenti scegli tu. | Nur wenn sie bereit und in deiner Sprache bestätigt ist. Sonst wählst du.
+Distinguir castellano y latino por la voz | = | Tell Spain and Latin American Spanish apart by voice | Distinguir espanhol da Espanha e latino pela voz | Distinguer l'espagnol d'Espagne et d'Amérique latine par la voix | Distingui spagnolo europeo e latino dalla voce | Spanisch aus Spanien und Lateinamerika an der Stimme erkennen
+Descarga 190 MB. Se usa solo si el archivo no lo aclara. | = | Downloads 190 MB. Used only when the file does not say. | Baixa 190 MB. Só é usado se o arquivo não esclarecer. | Télécharge 190 Mo. Utilisé seulement si le fichier ne le précise pas. | Scarica 190 MB. Si usa solo se il file non lo chiarisce. | Lädt 190 MB herunter. Nur genutzt, wenn die Datei es nicht angibt.
+Color de los subtítulos | = | Subtitle color | Cor das legendas | Couleur des sous-titres | Colore dei sottotitoli | Untertitelfarbe
+Saltar cabeceras y resúmenes | = | Skip intros and recaps | Pular aberturas e resumos | Passer les intros et résumés | Salta sigle e riassunti | Intros und Rückblicke überspringen
+Si el archivo no los marca, se consultan en TheIntroDB e IntroDB. | = | If the file does not mark them, TheIntroDB and IntroDB are consulted. | Se o arquivo não os marcar, consulta-se TheIntroDB e IntroDB. | Si le fichier ne les indique pas, TheIntroDB et IntroDB sont consultés. | Se il file non li indica, si consultano TheIntroDB e IntroDB. | Wenn die Datei sie nicht markiert, werden TheIntroDB und IntroDB abgefragt.
+Identificador de la aplicación | = | App ID | Identificador do aplicativo | Identifiant de l'application | ID dell'app | App-ID
+Créala gratis en trakt.tv/oauth/applications. | = | Create it for free at trakt.tv/oauth/applications. | Crie grátis em trakt.tv/oauth/applications. | Créez-la gratuitement sur trakt.tv/oauth/applications. | Creala gratis su trakt.tv/oauth/applications. | Kostenlos erstellen unter trakt.tv/oauth/applications.
+Secreto de la aplicación | = | App secret | Segredo do aplicativo | Secret de l'application | Segreto dell'app | App-Secret
+Sincronizar lo visto | = | Sync watched | Sincronizar o que foi visto | Synchroniser les vus | Sincronizza i visti | Gesehenes synchronisieren
+Solo para este perfil. | = | For this profile only. | Só para este perfil. | Pour ce profil uniquement. | Solo per questo profilo. | Nur für dieses Profil.
+Guardar una copia | = | Save a backup | Salvar uma cópia | Enregistrer une sauvegarde | Salva un backup | Sicherung speichern
+Incluye las direcciones de tus addons, que pueden llevar claves. | = | Includes your addon addresses, which may contain keys. | Inclui os endereços dos seus addons, que podem conter chaves. | Contient les adresses de vos addons, qui peuvent inclure des clés. | Include gli indirizzi dei tuoi addon, che possono contenere chiavi. | Enthält deine Addon-Adressen, die Schlüssel enthalten können.
+Restaurar una copia | = | Restore a backup | Restaurar uma cópia | Restaurer une sauvegarde | Ripristina un backup | Sicherung wiederherstellen
+Sustituye todos los perfiles y datos actuales. | = | Replaces all current profiles and data. | Substitui todos os perfis e dados atuais. | Remplace tous les profils et données actuels. | Sostituisce tutti i profili e i dati attuali. | Ersetzt alle aktuellen Profile und Daten.
+Tráiler | = | Trailer | Trailer | Bande-annonce | Trailer | Trailer
+Parecidos | = | Similar | Parecidos | Similaires | Simili | Ähnliche
+Descargar | = | Download | Baixar | Télécharger | Scarica | Herunterladen
+Marcar como vista | = | Mark as watched | Marcar como visto | Marquer comme vu | Segna come visto | Als gesehen markieren
+Marcar como visto | = | Mark as watched | Marcar como visto | Marquer comme vu | Segna come visto | Als gesehen markieren
+Vista | = | Watched | Visto | Vu | Visto | Gesehen
+Marcar temporada como vista | = | Mark season as watched | Marcar temporada como vista | Marquer la saison comme vue | Segna stagione come vista | Staffel als gesehen markieren
+Temporada vista | = | Season watched | Temporada vista | Saison vue | Stagione vista | Staffel gesehen
+Esta fuente no se puede descargar | = | This source can't be downloaded | Esta fonte não pode ser baixada | Cette source ne peut pas être téléchargée | Questa fonte non si può scaricare | Diese Quelle kann nicht heruntergeladen werden
+Ya está descargado | = | Already downloaded | Já foi baixado | Déjà téléchargé | Già scaricato | Bereits heruntergeladen
+Añadido a Descargas | = | Added to Downloads | Adicionado aos Downloads | Ajouté aux téléchargements | Aggiunto ai download | Zu Downloads hinzugefügt
+Descargado | = | Downloaded | Baixado | Téléchargé | Scaricato | Heruntergeladen
+Listo para ver sin conexión | = | Ready to watch offline | Pronto para ver sem conexão | Prêt à regarder hors ligne | Pronto da vedere offline | Bereit zum Offline-Ansehen
+El archivo ya no está en su carpeta | = | The file is no longer in its folder | O arquivo não está mais na pasta | Le fichier n'est plus dans son dossier | Il file non è più nella sua cartella | Die Datei ist nicht mehr im Ordner
+El enlace ha caducado. Vuelve a elegir la fuente. | = | The link has expired. Choose the source again. | O link expirou. Escolha a fonte de novo. | Le lien a expiré. Choisissez à nouveau la source. | Il link è scaduto. Scegli di nuovo la fonte. | Der Link ist abgelaufen. Wähle die Quelle erneut.
+En pausa | = | Paused | Pausado | En pause | In pausa | Pausiert
+En espera | = | Waiting | Na fila | En attente | In attesa | Wartet
+Conectando con la tele… | = | Connecting to the TV… | Conectando à TV… | Connexion à la télé… | Connessione alla TV… | Verbindung zum Fernseher…
+Se ha perdido la conexión con la tele | = | Lost connection to the TV | A conexão com a TV foi perdida | Connexion à la télé perdue | Connessione alla TV persa | Verbindung zum Fernseher verloren
+Más rápido | = | Faster | Mais rápido | Plus vite | Più veloce | Schneller
+Más lento | = | Slower | Mais lento | Plus lentement | Più lento | Langsamer
+Carpeta de descargas | = | Download folder | Pasta de downloads | Dossier de téléchargement | Cartella dei download | Download-Ordner
+Apoyar Lumbra | = | Support Lumbra | Apoiar o Lumbra | Soutenir Lumbra | Sostieni Lumbra | Lumbra unterstützen
+Lumbra es gratis. Si te gusta, puedes invitar a un café. | = | Lumbra is free. If you like it, you can buy us a coffee. | O Lumbra é grátis. Se gostar, pode pagar um café. | Lumbra est gratuit. Si vous l'aimez, offrez un café. | Lumbra è gratis. Se ti piace, puoi offrire un caffè. | Lumbra ist kostenlos. Wenn es dir gefällt, spendiere einen Kaffee.
+Descargas | = | Downloads | Downloads | Téléch. | Download | Downloads
+Enviar a la tele | = | Send to TV | Enviar para a TV | Envoyer vers la télé | Invia alla TV | An Fernseher senden
+No se ha encontrado ninguna tele. Tiene que estar encendida y en la misma red. | = | No TV found. It must be on and on the same network. | Nenhuma TV encontrada. Ela precisa estar ligada e na mesma rede. | Aucune télé trouvée. Elle doit être allumée et sur le même réseau. | Nessuna TV trovata. Deve essere accesa e nella stessa rete. | Kein Fernseher gefunden. Er muss an und im selben Netzwerk sein.
+Buscar otra vez | = | Search again | Buscar de novo | Rechercher à nouveau | Cerca di nuovo | Erneut suchen
+Viéndose en {} | = | Playing on {} | Reproduzindo em {} | Lecture sur {} | In riproduzione su {} | Läuft auf {}
+Los controles manejan la tele. El idioma se cambia con su mando. | = | The controls drive the TV. Change the language with its remote. | Os controles comandam a TV. O idioma muda no controle dela. | Les commandes pilotent la télé. La langue se change avec sa télécommande. | I controlli comandano la TV. La lingua si cambia col suo telecomando. | Die Bedienung steuert den Fernseher. Die Sprache änderst du mit seiner Fernbedienung.
+Seguir viendo aquí | = | Continue here | Continuar aqui | Continuer ici | Continua qui | Hier weiterschauen
+Ventana flotante | = | Floating window | Janela flutuante | Fenêtre flottante | Finestra mobile | Schwebendes Fenster
+Ventana normal | = | Normal window | Janela normal | Fenêtre normale | Finestra normale | Normales Fenster
+Aún no has descargado nada | = | You haven't downloaded anything yet | Você ainda não baixou nada | Vous n'avez encore rien téléchargé | Non hai ancora scaricato nulla | Du hast noch nichts heruntergeladen
+Abre una película o un episodio y pulsa Descargar para verlo sin conexión. | = | Open a film or episode and choose Download to watch it offline. | Abra um filme ou episódio e escolha Baixar para ver sem conexão. | Ouvrez un film ou un épisode et choisissez Télécharger pour le regarder hors ligne. | Apri un film o un episodio e scegli Scarica per vederlo offline. | Öffne einen Film oder eine Folge und wähle Herunterladen, um offline zu schauen.

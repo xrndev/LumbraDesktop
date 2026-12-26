@@ -1,0 +1,126 @@
+import { Theme, Icons } from "theme.slint";
+import { Tag } from "backend.slint";
+
+export component Icon inherits Path {
+    in property <string> path;
+    in property <color> tint: Theme.text;
+    width: 22px; height: self.width;
+    viewbox-width: 24; viewbox-height: 24;
+    commands: root.path; fill: root.tint; stroke-width: 0px; fill-rule: evenodd;
+}
+
+export component RoundButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> primary;
+    in property <bool> focused;
+    in property <string> label;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    width: root.primary ? 64px : 48px; height: self.width;
+    border-radius: self.width / 2;
+    background: root.primary ? Theme.accent : (touch.has-hover ? #ffffff38 : #ffffff1c);
+    border-width: root.focused ? 3px : 0px;
+    border-color: Theme.text;
+    Icon { path: root.icon; width: root.primary ? 28px : 20px; tint: root.primary ? Theme.on-accent : Theme.text; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary;
+    in property <bool> focused;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    height: 46px;
+    min-width: row.preferred-width;
+    border-radius: 23px;
+    background: root.primary ? Theme.accent : (touch.has-hover ? #ffffff30 : #ffffff18);
+    border-width: root.focused ? 3px : 0px;
+    border-color: root.primary ? Theme.text : Theme.ember;
+    row := HorizontalLayout {
+        padding-left: 22px; padding-right: 24px; spacing: 10px;
+        alignment: center;
+        if root.icon != "": VerticalLayout { alignment: center; Icon { path: root.icon; width: 18px; tint: root.primary ? Theme.on-accent : Theme.text; } }
+        Text { text: root.text; color: root.primary ? Theme.on-accent : Theme.text; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> focused;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    height: 36px;
+    min-width: label.preferred-width + 32px;
+    border-radius: 18px;
+    background: root.active ? Theme.ember.with-alpha(0.22) : (touch.has-hover ? #ffffff26 : #ffffff12);
+    border-width: root.focused ? 2px : 0px;
+    border-color: Theme.ember;
+    label := Text { text: root.text; color: root.active ? Theme.gold : Theme.text; font-size: 14px; font-weight: 600; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// tone: 0 neutro, 1 idioma preferido, 2 otro idioma, 3 calidad
+export component Badge inherits Rectangle {
+    in property <Tag> tag;
+    height: 24px;
+    width: label.preferred-width + 16px;
+    border-radius: 7px;
+    background: tag.tone == 1 ? Theme.ember : tag.tone == 2 ? #ffffff24 : tag.tone == 3 ? Theme.gold.with-alpha(0.18) : #ffffff10;
+    label := Text { text: tag.text; font-size: 12px; font-weight: 700; color: tag.tone == 1 ? Theme.on-accent : tag.tone == 3 ? Theme.gold : tag.tone == 2 ? Theme.text : Theme.muted; }
+}
+
+export component Field inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> secret;
+    in-out property <string> text <=> input.text;
+    out property <bool> active: input.has-focus;
+    callback accepted(string);
+    callback edited(string);
+    callback leave(bool);
+    public function take() { input.focus(); input.select-all(); }
+    height: 50px;
+    border-radius: 25px;
+    background: Theme.surface;
+    border-width: 2px;
+    border-color: input.has-focus ? Theme.ember : #ffffff14;
+    clip: true;
+    TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+    if input.text == "": Text { x: 22px; width: parent.width - 44px; text: root.placeholder; color: Theme.muted; font-size: 16px; overflow: elide; }
+    input := TextInput {
+        x: 22px; width: parent.width - 44px; height: 100%;
+        vertical-alignment: center; single-line: true;
+        input-type: root.secret ? InputType.password : InputType.text;
+        accessible-label: root.placeholder;
+        color: Theme.text; font-size: 16px;
+        selection-background-color: Theme.ember; selection-foreground-color: Theme.on-accent;
+        accepted => { root.accepted(self.text); }
+        edited => { root.edited(self.text); }
+        key-pressed(e) => {
+            if (e.text == Key.DownArrow) { root.leave(true); return accept; }
+            if (e.text == Key.UpArrow || e.text == Key.Escape) { root.leave(false); return accept; }
+            reject
+        }
+    }
+}
+
+export component Spinner inherits Rectangle {
+    width: 44px; height: 44px;
+    property <angle> turn: 360deg * mod(animation-tick() / 1.1s, 1);
+    Path {
+        viewbox-width: 48; viewbox-height: 48;
+        commands: "M24 4 A20 20 0 0 1 44 24";
+        stroke: Theme.ember; stroke-width: 4px; stroke-line-cap: round;
+        transform-rotation: root.turn;
+        width: 100%; height: 100%;
+    }
+}

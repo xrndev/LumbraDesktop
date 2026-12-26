@@ -1,0 +1,67 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Icon, Chip, Field } from "widgets.slint";
+import { Lists } from "backend.slint";
+
+// Panel de listas: guardar la obra abierta en varias, o crear, renombrar y quitar.
+export component ListsPanel inherits Rectangle {
+    property <int> pick; property <bool> removing; property <int> sure: -1; property <int> editing: -1;
+    property <length> row-h: 60px;
+    background: #000000b0;
+    init => { scope.focus(); }
+    function reveal() {
+        root.sure = -1;
+        list.content-y = min(0px, max(-root.pick * root.row-h + (list.visible-height - root.row-h) / 2, list.visible-height - Lists.rows.length * root.row-h));
+    }
+    function drop(i: int) {
+        // Quitar una lista pide confirmar: se pierde lo que contiene.
+        if (root.sure == i) { root.sure = -1; root.removing = false; root.pick = max(0, i - 1); Lists.remove(Lists.rows[i].id); } else { root.pick = i; root.sure = i; }
+    }
+    function press(i: int) { root.pick = i; if (Lists.manage) { root.editing = i; } else { Lists.toggle(Lists.rows[i].id); } }
+    scope := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape || e.text == Key.Backspace || e.text == Key.Back) { Lists.open = false; return accept; }
+            if (e.text == Key.UpArrow) { root.pick = max(0, root.pick - 1); root.reveal(); return accept; }
+            if (e.text == Key.DownArrow) { if (root.pick >= Lists.rows.length - 1) { field.take(); } else { root.pick += 1; root.reveal(); } return accept; }
+            if (e.text == Key.RightArrow) { root.removing = Lists.manage; return accept; }
+            if (e.text == Key.LeftArrow) { root.removing = false; root.sure = -1; return accept; }
+            if (e.text == Key.Return && Lists.rows.length > 0) { if (root.removing) { root.drop(root.pick); } else { root.press(root.pick); } return accept; }
+            accept
+        }
+    }
+    TouchArea { clicked => { Lists.open = false; } }
+    Rectangle {
+        width: min(540px, parent.width - 60px); height: min(540px, parent.height - 60px); border-radius: 22px; background: #1b181e;
+        TouchArea {}
+        Text { x: 28px; y: 24px; text: Lists.manage ? @tr("Mis listas") : @tr("Guardar en…"); color: Theme.text; font-size: 24px; font-weight: 800; }
+        list := ListView {
+            x: 16px; y: 72px; width: parent.width - 32px; height: parent.height - self.y - 82px;
+            for l[i] in Lists.rows: Rectangle {
+                height: root.row-h;
+                Rectangle {
+                    y: 3px; height: parent.height - 6px; border-radius: 14px;
+                    property <bool> on: root.pick == i && !field.active;
+                    background: on ? Theme.raised : lt.has-hover ? #252129 : transparent;
+                    border-width: on && !root.removing ? 2px : 0px; border-color: Theme.ember;
+                    accessible-role: button; accessible-label: l.name; accessible-action-default => { root.press(i); }
+                    lt := TouchArea { mouse-cursor: pointer; clicked => { root.press(i); } }
+                    if !Lists.manage: Rectangle { x: 14px; width: 26px; height: 26px; border-radius: 8px; background: l.has ? Theme.ember : #ffffff18; if l.has: Icon { path: Icons.check; width: 16px; tint: Theme.on-accent; } }
+                    if root.editing != i: Text { x: Lists.manage ? 16px : 54px; width: parent.width - 220px; text: l.name; color: Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
+                    if root.editing != i: Text { x: parent.width - self.width - (Lists.manage ? 126px : 18px); text: l.count; color: Theme.muted; font-size: 14px; }
+                    if Lists.manage && root.editing != i: Chip { x: parent.width - self.width - 10px; width: 100px; text: root.sure == i ? @tr("¿Seguro?") : @tr("Quitar"); active: root.sure == i; focused: on && root.removing; clicked => { root.drop(i); } }
+                    if root.editing == i: Field {
+                        x: 4px; width: parent.width - 8px; height: 46px; text: l.name; placeholder: l.name;
+                        init => { self.take(); }
+                        accepted(t) => { root.editing = -1; scope.focus(); Lists.rename(l.id, t); }
+                        leave(d) => { root.editing = -1; scope.focus(); }
+                    }
+                }
+            }
+        }
+        field := Field {
+            x: 20px; y: parent.height - 68px; width: parent.width - 40px; placeholder: @tr("Nueva lista");
+            accepted(t) => { Lists.create(t); self.text = ""; root.pick = max(0, Lists.rows.length - 1); scope.focus(); }
+            leave(down) => { if (!down) { scope.focus(); } }
+        }
+    }
+}

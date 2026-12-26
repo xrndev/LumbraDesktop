@@ -1,0 +1,631 @@
+//! Reproducción: pistas, subtítulos, progreso y siguiente episodio.
+use crate::app::{App, model};
+use crate::settings::{self, Skip};
+use crate::sources::{Wanted, file_key};
+use crate::*;
+use lumbra_core::addon::{Found, Meta, Subtitle};
+use lumbra_core::lang::{self, Lang};
+use lumbra_core::skip::{self, Kind, Segment};
+use lumbra_core::store::Progress;
+use lumbra_core::{Error, voice};
+use lumbra_mpv::{Event, Player};
+use slint::{ComponentHandle, SharedString};
+use std::rc::Rc;
+use std::time::Instant;
+
+pub struct Playing {
+    pub wanted: Wanted, pub group: Option<String>,
+    /// Archivo y lenguajes que decía su nombre; nada si se abrió a mano.
+    source: Option<(String, Vec<Lang>)>,
+    /// Variante de las pistas que solo dicen "español".
+    spanish: Option<Lang>,
+    position: f64, duration: f64, saved: Instant,
+    /// Subtítulos externos que aún no se han cargado en mpv.
+    external: Vec<(Lang, Subtitle)>,
+    /// Ya se eligieron audio y subtítulos.
+    chosen: bool, audio_ok: bool,
+    /// Para volver a abrirlo al analizar la voz.
+    url: String, headers: Vec<String>,
+    segments: Vec<Segment>,
+    /// Momento en que apareció el aviso del siguiente episodio.
+    next_at: Option<f64>,
+    /// El usuario prefiere quedarse en este.
+    stay: bool,
+    /// Se ha llegado a los créditos.
+    finished: bool,
+    /// Inicio de los tramos ya saltados solos: si se vuelve atrás, no se insiste.
+    jumped: Vec<f64>,
+    listening: bool,
+}
+/// Segundos que dura el aviso del siguiente episodio.
+const COUNTDOWN: f64 = 10.0;
+
+struct MpvTrack { lang: Option<Lang>, id: String, kind: String, code: String, title: String, codec: String, selected: bool }
+
+fn clock(seconds: f64) -> String {
+    let s = seconds.max(0.0) as u64;
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+}
+
+/// Idiomas elegidos a mano para una obra: valen para el resto de sus episodios.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Choice {
+    #[serde(default)] audio: Option<Lang>,
+    /// Nada si no se ha tocado; vacío si se han quitado.
+    #[serde(default)] subtitles: Option<Vec<Lang>>,
+}
+impl Playing {
+    /// Dirección, cabeceras, título, nombre del archivo y segundo.
+    pub fn for_tv(&self) -> (String, Vec<(String, String)>, String, String, f64) {
+        let name = self.source.as_ref().map(|s| s.0.split('|').next().unwrap_or("").to_string()).filter(|n| n.contains('.')).unwrap_or_else(|| self.url.clone());
+        (self.url.clone(), self.headers.iter().filter_map(|h| h.split_once(": ")).map(|(k, v)| (k.into(), v.into())).collect(), self.wanted.title.clone(), name, self.position)
+    }
+}
+
+impl App {
+    fn choice(&self) -> Choice {
+        let st = self.st.borrow();
+        st.playing.as_ref().filter(|p| !p.wanted.meta.id.is_empty()).and_then(|p| self.store.setting(st.profile, &format!("tracks:{}", p.wanted.meta.id)).ok().flatten()).unwrap_or_default()
+    }
+    fn remember(&self, change: impl FnOnce(&mut Choice)) {
+        let mut c = self.choice();
+        change(&mut c);
+        let st = self.st.borrow();
+        if let Some(p) = st.playing.as_ref().filter(|p| !p.wanted.meta.id.is_empty()) { let _ = self.store.set_setting(st.profile, &format!("tracks:{}", p.wanted.meta.id), &c); }
+    }
+    /// Subtítulos elegidos por el usuario.
+    pub fn choose_by_hand(&self, id: &str) {
+        let l = match id.strip_prefix('x').and_then(|i| i.parse::<usize>().ok()) {
+            Some(i) => self.st.borrow().playing.as_ref().and_then(|p| p.external.get(i).map(|e| e.0)),
+            None => self.tracks().iter().find(|t| t.kind == "sub" && t.id == id).and_then(|t| t.lang),
+        };
+        if id == "no" { self.remember(|c| c.subtitles = Some(vec![])) } else if let Some(l) = l { self.remember(|c| c.subtitles = Some(vec![l])) }
+        // Los externos que lleguen después no cambian lo elegido.
+        if let Some(p) = &mut self.st.borrow_mut().playing { p.chosen = true }
+        self.pick_subtitle(id);
+    }
+
+    // ---- Tele ----
+    /// Vídeo en marcha, para saber si sigue siendo el mismo.
+    pub fn watching(&self) -> Option<String> { self.st.borrow().playing.as_ref().map(|p| p.url.clone()) }
+    pub fn set_clock(self: &Rc<Self>, t: f64) {
+        let g = self.ui.global::<Playback>();
+        g.set_position(t as f32);
+        g.set_position_text(clock(t).into());
+        let due = { let mut st = self.st.borrow_mut(); let Some(p) = &mut st.playing else { return }; p.position = t; p.saved.elapsed().as_secs() >= 10 };
+        if due { self.save_position() }
+    }
+    pub fn finish_playing(&self) { if let Some(p) = &mut self.st.borrow_mut().playing { p.finished = true } }
+    /// Vuelve a abrir aquí lo que estaba en la tele.
+    pub fn reopen(self: &Rc<Self>, at: f64) {
+        let Some(url) = self.watching() else { return };
+        if let Some(p) = &mut self.st.borrow_mut().playing { p.chosen = false }
+        let _ = self.player.set("start", &format!("{at:.0}"));
+        let _ = self.player.set("pause", "no");
+        self.ui.global::<Playback>().set_buffering(true);
+        if let Err(e) = self.player.load(&url) { self.say(e.to_string().into()) }
+    }
+
+    // ---- Ventana flotante ----
+    pub fn float(&self) {
+        let u = self.ui.global::<Ui>();
+        let on = !u.get_floating();
+        let w = self.ui.window();
+        if on {
+            if self.fullscreen.replace(false) { w.set_fullscreen(false) }
+            self.before_float.set(Some(w.size().to_logical(w.scale_factor())));
+            u.set_floating(true);
+            w.set_size(slint::LogicalSize::new(480.0, 270.0));
+        } else {
+            u.set_floating(false);
+            if let Some(s) = self.before_float.take() { w.set_size(s) }
+        }
+    }
+
+    /// Vídeo o enlace pasado por la línea de órdenes.
+    pub fn open_external(self: &Rc<Self>, target: &str) {
+        let web = target.starts_with("http://") || target.starts_with("https://");
+        let path = std::path::Path::new(target);
+        if !web && !path.is_file() { return }
+        let name = path.file_stem().map_or(target.into(), |s| s.to_string_lossy().into_owned());
+        let wanted = Wanted { meta: Meta { id: String::new(), name: name.clone(), ..Default::default() }, index: None, title: name };
+        self.begin(target, wanted, None);
+    }
+
+    /// Reproduce una dirección que viene de un addon, un plugin o un servicio debrid.
+    pub fn play(self: &Rc<Self>, url: &str, wanted: Wanted, found: Option<Found>) {
+        // Solo red: un addon no debe poder abrir ficheros locales ni otros protocolos de mpv.
+        if !(url.starts_with("http://") || url.starts_with("https://")) { self.say(self.ui.global::<Str>().get_not_supported()); return }
+        let external = self.st.borrow().settings.external_player.clone();
+        if !external.is_empty() {
+            if std::process::Command::new(&external).arg(url).spawn().is_err() { self.say(self.ui.global::<Str>().get_play_error()) }
+            return;
+        }
+        self.begin(url, wanted, found);
+    }
+
+    /// `url` puede ser un fichero de este equipo: solo desde la línea de órdenes o las descargas.
+    pub fn begin(self: &Rc<Self>, url: &str, wanted: Wanted, found: Option<Found>) {
+        self.save_position();
+        self.leave_tv(false);
+        // La velocidad se mantiene de un episodio a otro, no entre obras.
+        let same = self.st.borrow().playing.as_ref().is_some_and(|p| p.wanted.meta.id == wanted.meta.id);
+        if !same && !std::mem::take(&mut self.st.borrow_mut().keep_speed) { let _ = self.player.set("speed", "1"); }
+        let g = self.ui.global::<Playback>();
+        g.set_title(wanted.title.as_str().into());
+        g.set_buffering(true);
+        g.set_position(0.0);
+        g.set_duration(0.0);
+        g.set_position_text("0:00".into());
+        g.set_duration_text("0:00".into());
+        g.set_has_next(wanted.next().is_some());
+        g.set_skip("".into());
+        g.set_next_in(-1);
+        g.set_next_title(wanted.next().map(|i| &wanted.meta.videos[i]).map(|v| format!("{}×{:02}  {}", v.season.unwrap_or(1), v.episode.unwrap_or(1), v.title.as_deref().unwrap_or(""))).unwrap_or_default().into());
+        g.set_audio(model(vec![]));
+        g.set_subtitles(model(vec![]));
+        self.ui.global::<Ui>().set_toast("".into());
+
+        let profile = self.st.borrow().profile;
+        let resume = self.store.progress(profile, wanted.video()).ok().flatten().filter(|p| !p.watched && p.position > 30.0).map(|p| p.position);
+        let p = &self.player;
+        let _ = p.command(&["change-list", "http-header-fields", "clr", ""]);
+        let headers: Vec<String> = found.iter().flat_map(|f| &f.stream.behavior_hints.proxy_headers.request)
+            .filter(|(k, v)| !k.contains(['\r', '\n']) && !v.contains(['\r', '\n'])).map(|(k, v)| format!("{k}: {v}")).collect();
+        for h in &headers { let _ = p.command(&["change-list", "http-header-fields", "append", h]); }
+        let _ = p.set("start", &resume.map_or("none".into(), |s| format!("{:.0}", s - 4.0)));
+        let _ = p.set("aid", "auto");
+        let _ = p.set("sid", "no");
+        let _ = p.set("pause", "no");
+        let _ = p.set("sub-delay", "0");
+        let (kind, id, video) = (wanted.meta.kind.clone(), wanted.meta.id.clone(), wanted.video().to_string());
+        let own: Vec<Subtitle> = found.iter().flat_map(|f| f.stream.subtitles.clone()).collect();
+        self.st.borrow_mut().playing = Some(Playing {
+            source: found.as_ref().map(|f| (file_key(f), f.release.languages.audio.clone())), spanish: None,
+            wanted, group: found.and_then(|f| f.stream.behavior_hints.binge_group), position: 0.0, duration: 0.0, saved: Instant::now(), external: vec![], chosen: false, audio_ok: false,
+            url: url.into(), headers, segments: vec![], next_at: None, stay: false, finished: false, jumped: vec![], listening: false,
+        });
+        self.add_subtitles(own);
+        *self.waiting.borrow_mut() = Some(url.into());
+        { let st = &mut *self.st.borrow_mut(); for s in [&mut st.home, &mut st.search, &mut st.library, &mut st.browse] { s.release() } }
+        self.show(Page::Player);
+        if self.video_ready.get() { self.load_waiting() } else { self.ui.window().request_redraw() }
+
+        if id.is_empty() { return }
+        let urls: Vec<String> = self.st.borrow().addons.iter().filter(|a| a.enabled && a.manifest.provides("subtitles", &kind, &video)).map(|a| a.url.clone()).collect();
+        for u in urls {
+            let (client, kind, video, v2) = (self.addon.clone(), kind.clone(), video.clone(), video.clone());
+            self.task(async move { client.subtitles(&u, &kind, &video).await }, move |a, r| {
+                if a.st.borrow().playing.as_ref().is_some_and(|p| p.wanted.video() == v2) && let Ok(v) = r { a.add_subtitles(v); a.show_tracks(); a.choose_subtitle() }
+            });
+        }
+    }
+
+    /// Abre el vídeo pendiente, si no se ha salido antes del reproductor.
+    pub fn load_waiting(&self) {
+        let Some(url) = self.waiting.take() else { return };
+        if let Err(e) = self.player.load(&url) { eprintln!("{e}"); self.say(self.ui.global::<Str>().get_play_error()) }
+    }
+
+    /// Guarda los subtítulos externos de idiomas conocidos, como mucho cuatro por idioma.
+    fn add_subtitles(&self, list: Vec<Subtitle>) {
+        let mut st = self.st.borrow_mut();
+        let Some(p) = &mut st.playing else { return };
+        for s in list {
+            if !s.url.starts_with("http") { continue }
+            let Some(l) = lang::track(&s.lang, &s.lang) else { continue };
+            if p.external.iter().filter(|e| e.0 == l).count() < 4 { p.external.push((l, s)) }
+        }
+    }
+
+    pub fn on_player(self: &Rc<Self>, event: Event) {
+        let g = self.ui.global::<Playback>();
+        match event {
+            Event::FileLoaded => { g.set_buffering(false); self.learn_spanish(); self.choose_tracks(); self.show_tweaks(); self.find_segments() }
+            Event::TracksChanged => self.show_tracks(),
+            Event::Position(t) => {
+                g.set_position(t as f32);
+                let text = clock(t);
+                if g.get_position_text() != text.as_str() { g.set_position_text(text.into()) }
+                let due = { let mut st = self.st.borrow_mut(); let Some(p) = &mut st.playing else { return }; p.position = t; p.saved.elapsed().as_secs() >= 10 };
+                if due { self.save_position() }
+                self.tick(t);
+            }
+            Event::Duration(d) => {
+                g.set_duration(d as f32);
+                g.set_duration_text(clock(d).into());
+                if let Some(p) = &mut self.st.borrow_mut().playing { p.duration = d }
+            }
+            Event::Paused(p) => { g.set_paused(p); if p { self.save_position() } }
+            Event::Buffering(b) => g.set_buffering(b),
+            Event::EndFile { finished, error } => {
+                if self.page() != Page::Player || !(finished || error.is_some()) { return }
+                if let Some(e) = error { eprintln!("reproducción: {e}"); self.say(self.ui.global::<Str>().get_play_error()); self.back(); return }
+                let next = {
+                    let mut st = self.st.borrow_mut();
+                    let auto = st.settings.auto_next;
+                    let Some(p) = &mut st.playing else { return };
+                    // Un corte de red también llega como final: solo cuenta si de verdad se acababa.
+                    if p.duration > 0.0 && p.position / p.duration > 0.9 { p.position = p.duration; p.finished = true }
+                    auto && !p.stay && p.position == p.duration && p.wanted.next().is_some()
+                };
+                if next { self.play_next() } else { self.back() }
+            }
+        }
+    }
+
+    // ---- Cabeceras, créditos y episodio siguiente ----
+    /// Tramos del archivo; si no los trae, se preguntan fuera.
+    fn find_segments(self: &Rc<Self>) {
+        if self.st.borrow().settings.skip == Skip::Off { return }
+        let v: serde_json::Value = self.player.get("chapter-list").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let chapters: Vec<(String, f64)> = v.as_array().into_iter().flatten().map(|c| (c["title"].as_str().unwrap_or("").into(), c["time"].as_f64().unwrap_or(0.0))).collect();
+        let duration = self.player.get("duration").and_then(|d| d.parse().ok()).unwrap_or(0.0);
+        let own = skip::from_chapters(&chapters, duration);
+        let ask = {
+            let st = &mut *self.st.borrow_mut();
+            let Some(p) = &mut st.playing else { return };
+            p.segments = own.clone();
+            // Las pruebas de otros vídeos no tienen episodio ni id que consultar.
+            p.wanted.episode().filter(|_| own.is_empty()).map(|e| (p.wanted.meta.id.clone(), p.wanted.meta.tmdb_id, e, p.wanted.video().to_string()))
+        };
+        let Some((id, tmdb, (season, episode), video)) = ask else { return };
+        let http = self.http.clone();
+        self.task(async move { skip::fetch(&http, &id, tmdb, season, episode).await }, move |a, r| match r {
+            Ok(v) => if let Some(p) = &mut a.st.borrow_mut().playing && p.wanted.video() == video { p.segments = v },
+            Err(e) => eprintln!("cabeceras: {e}"),
+        });
+    }
+    fn tick(self: &Rc<Self>, t: f64) {
+        let g = self.ui.global::<Playback>();
+        let s = self.ui.global::<Str>();
+        let (mut jump, mut go, mut voice) = (None, false, false);
+        {
+            let st = &mut *self.st.borrow_mut();
+            let (skip, auto) = (st.settings.skip, st.settings.auto_next);
+            let Some(p) = &mut st.playing else { return };
+            let found = skip::sane(p.segments.clone(), p.duration);
+            // En el último segundo ya no merece la pena.
+            let now = found.iter().find(|s| s.kind != Kind::Credits && t >= s.start && t < s.end - 1.0);
+            let label = now.map_or(SharedString::default(), |n| if n.kind == Kind::Intro { s.get_skip_intro() } else { s.get_skip_recap() });
+            if g.get_skip() != label { g.set_skip(label) }
+            if let Some(n) = now && skip == Skip::Auto && !p.jumped.contains(&n.start) { p.jumped.push(n.start); jump = Some(n.end) }
+
+            // Unos créditos con escena detrás no cierran el episodio.
+            let credits = found.iter().find(|s| s.kind == Kind::Credits && p.duration - s.end < 30.0).map(|s| s.start);
+            if credits.is_some_and(|c| t >= c) { p.finished = true }
+            let from = credits.unwrap_or(p.duration - 20.0);
+            let left = if p.duration < 60.0 || p.stay || p.wanted.next().is_none() || t < from { p.next_at = None; -1 } else {
+                let at = *p.next_at.get_or_insert(t);
+                let left = COUNTDOWN - (t - at);
+                go = auto && left <= 0.0;
+                if auto { left.ceil().max(1.0) as i32 } else { 0 }
+            };
+            if g.get_next_in() != left { g.set_next_in(left) }
+            if go { p.finished = true }
+            if t > 20.0 && !p.listening && p.spanish.is_none() && p.source.is_some() { p.listening = true; voice = true }
+        }
+        if let Some(end) = jump { let _ = self.player.seek_to(end); self.say(s.get_skipped()) }
+        if go { self.play_next() } else if voice { self.listen(false) }
+    }
+    pub fn stay(&self) {
+        if let Some(p) = &mut self.st.borrow_mut().playing { p.stay = true }
+        self.ui.global::<Playback>().set_next_in(-1);
+    }
+    pub fn skip_segment(&self) {
+        let end = {
+            let st = self.st.borrow();
+            let Some(p) = &st.playing else { return };
+            skip::sane(p.segments.clone(), p.duration).into_iter().find(|s| s.kind != Kind::Credits && p.position >= s.start && p.position < s.end).map(|s| s.end)
+        };
+        if let Some(e) = end { let _ = self.player.seek_to(e); }
+    }
+
+    // ---- Subtítulos al gusto ----
+    fn show_tweaks(&self) {
+        let t = self.ui.global::<Str>();
+        let delay = self.player.get("sub-delay").and_then(|d| d.parse::<f64>().ok()).unwrap_or(0.0);
+        let (scale, color) = { let st = self.st.borrow(); (st.settings.subtitle_scale, self.color_name(&st.settings.subtitle_color)) };
+        let speed: SharedString = format!("{:.2}×", self.player.get("speed").and_then(|d| d.parse::<f64>().ok()).unwrap_or(1.0)).into();
+        let delay: SharedString = format!("{delay:+.2} s").into();
+        let row = |id: &str, label: SharedString, detail: SharedString| Track { id: id.into(), label, detail, selected: false };
+        self.ui.global::<Playback>().set_tweaks(model(vec![
+            row("faster", t.get_faster(), speed.clone()), row("slower", t.get_slower(), speed),
+            row("later", t.get_sub_later(), delay.clone()), row("sooner", t.get_sub_sooner(), delay),
+            row("bigger", t.get_sub_bigger(), format!("{scale} %").into()), row("smaller", t.get_sub_smaller(), format!("{scale} %").into()), row("color", t.get_set_sub_color(), color),
+        ]));
+    }
+    pub fn tweak(&self, id: &str) {
+        match id {
+            "faster" | "slower" => {
+                let now = self.player.get("speed").and_then(|d| d.parse::<f64>().ok()).unwrap_or(1.0);
+                let to = (now + if id == "faster" { 0.25 } else { -0.25 }).clamp(0.5, 3.0);
+                let _ = self.player.set("speed", &to.to_string());
+                self.say(format!("{to:.2}×").into());
+            }
+            "later" | "sooner" => { let _ = self.player.command(&["add", "sub-delay", if id == "later" { "0.25" } else { "-0.25" }]); }
+            _ => {
+                {
+                    let s = &mut self.st.borrow_mut().settings;
+                    match id {
+                        "bigger" => s.subtitle_scale = (s.subtitle_scale + 10).min(250),
+                        "smaller" => s.subtitle_scale = s.subtitle_scale.saturating_sub(10).max(40),
+                        _ => s.subtitle_color = settings::cycle(&settings::COLORS.map(String::from), &s.subtitle_color, 1),
+                    }
+                    let _ = self.player.set("sub-scale", &format!("{:.2}", s.subtitle_scale as f32 / 100.0));
+                    let _ = self.player.set("sub-color", &s.subtitle_color);
+                }
+                self.save_settings();
+            }
+        }
+        self.show_tweaks();
+    }
+
+    // ---- Variante por la voz ----
+    /// Escucha tres trozos de la película aparte y deduce la variante por el vocabulario.
+    /// `asked`: lo ha pedido el usuario; si no, solo se hace con el motor instalado y sin avisar de nada.
+    fn listen(self: &Rc<Self>, asked: bool) {
+        let t = self.ui.global::<Str>();
+        let dir = crate::account::voice_dir();
+        if !voice::installed(&dir) { if asked { self.say(t.get_voice_need()) } return }
+        let tracks = self.tracks();
+        let vague = |t: &&MpvTrack| t.kind == "audio" && lang::track(&t.code, &t.title) == Some(Lang::EspanolSinConfirmar);
+        let Some(aid) = tracks.iter().filter(vague).find(|t| t.selected).or_else(|| tracks.iter().find(vague)).map(|t| t.id.clone()) else { return };
+        let Some((key, url, headers, duration)) = self.st.borrow().playing.as_ref().and_then(|p| Some((p.source.as_ref()?.0.clone(), p.url.clone(), p.headers.clone(), p.duration))) else { return };
+        if asked { self.say(t.get_listening()) }
+        self.task(async move {
+            let work = std::env::temp_dir().join(format!("lumbra-voz-{}", std::process::id()));
+            let r = async {
+                tokio::fs::create_dir_all(&work).await.map_err(|e| Error::Storage(e.to_string()))?;
+                let mut text = String::new();
+                for part in [0.2, 0.45, 0.7] {
+                    let (wav, url, headers, aid) = (work.join("trozo.wav"), url.clone(), headers.clone(), aid.clone());
+                    let path = wav.clone();
+                    let start = duration * part;
+                    tokio::task::spawn_blocking(move || extract(&url, &headers, &aid, start, &path)).await.map_err(|e| Error::Data(e.to_string()))??;
+                    text += &voice::transcribe(&dir, &wav).await?;
+                    text.push(' ');
+                    // Con pruebas claras no hace falta escuchar más.
+                    if voice::classify(&text).is_some() { break }
+                }
+                Ok::<_, Error>(voice::classify(&text))
+            }.await;
+            // También si algo ha fallado: no se deja audio en el disco.
+            let _ = tokio::fs::remove_dir_all(&work).await;
+            r
+        }, move |a, r| {
+            let t = a.ui.global::<Str>();
+            match r {
+                Ok(Some(l)) => { a.mark_spanish(&key, l); a.say(format!("{}: {}", t.get_voice_result(), a.lang_name(l)).into()) }
+                Ok(None) => if asked { a.say(t.get_voice_unknown()) },
+                Err(e) => { eprintln!("voz: {e}"); if asked { a.say(e.to_string().into()) } }
+            }
+        });
+    }
+    /// Recuerda la variante de un archivo y la aplica si es el que se está viendo.
+    fn mark_spanish(self: &Rc<Self>, key: &str, l: Lang) {
+        {
+            let st = &mut *self.st.borrow_mut();
+            if let Some(p) = &mut st.playing && p.source.as_ref().is_some_and(|s| s.0 == key) { p.spanish = Some(l) }
+            st.marked.insert(key.into(), l);
+            let _ = self.store.set_setting(1, "marked-spanish", &st.marked);
+        }
+        self.refresh_spanish();
+        if self.page() == Page::Player { self.show_tracks() }
+    }
+
+    pub fn play_next(self: &Rc<Self>) {
+        let Some(i) = self.st.borrow().playing.as_ref().and_then(|p| p.wanted.next()) else { return };
+        self.save_position();
+        self.leave_tv(false);
+        let next = self.st.borrow().open.as_ref().and_then(|o| o.meta.videos.get(i)).map(|v| v.id.clone());
+        if next.is_some_and(|v| self.local_file(&v).is_some()) { self.watch(Some(i), true); self.sync_trakt(false); return }
+        self.st.borrow_mut().keep_speed = true;
+        // Vuelve a la pantalla de fuentes sin apilar otra más.
+        let _ = self.player.stop();
+        self.ui.global::<Ui>().set_page(Page::Sources);
+        // Desde una descarga no hay lista de fuentes debajo.
+        self.drop_page(Page::Sources);
+        self.open_sources(Some(i), true);
+        self.st.borrow_mut().playing = None;
+        self.sync_trakt(false);
+    }
+
+    fn save_position(&self) {
+        let mut st = self.st.borrow_mut();
+        let profile = st.profile;
+        let Some(p) = &mut st.playing else { return };
+        p.saved = Instant::now();
+        // Sin id es un fichero abierto a mano; y unos segundos no son historial.
+        if p.wanted.meta.id.is_empty() || p.position < 5.0 || p.duration <= 0.0 { return }
+        let m = &p.wanted.meta;
+        let r = self.store.save_progress(profile, &Progress {
+            video: p.wanted.video().into(), meta: m.id.clone(), kind: m.kind.clone(), name: m.name.clone(), poster: m.poster.clone(), position: p.position, duration: p.duration, watched: p.finished,
+        });
+        if let Err(e) = r { eprintln!("progreso: {e}") }
+    }
+    pub fn close_player(self: &Rc<Self>) {
+        self.waiting.take();
+        self.save_position();
+        self.leave_tv(false);
+        if self.ui.global::<Ui>().get_floating() { self.float() }
+        self.st.borrow_mut().playing = None;
+        let _ = self.player.stop();
+        self.save_settings();
+        self.sync_trakt(false);
+    }
+    pub fn set_volume(&self, v: f32) {
+        let _ = self.player.set("volume", &v.to_string());
+        self.ui.global::<Playback>().set_volume(v);
+        self.st.borrow_mut().settings.volume = v;
+    }
+
+    // ---- Pistas ----
+    fn tracks(&self) -> Vec<MpvTrack> {
+        let v: serde_json::Value = self.player.get("track-list").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let s = |t: &serde_json::Value, k: &str| t[k].as_str().unwrap_or("").to_string();
+        let spanish = self.st.borrow().playing.as_ref().and_then(|p| p.spanish);
+        // Solo el audio: los subtítulos pueden ser de la otra variante.
+        let lang = |t: &serde_json::Value| match lang::track(&s(t, "lang"), &s(t, "title")) { Some(Lang::EspanolSinConfirmar) if t["type"] == "audio" => spanish.or(Some(Lang::EspanolSinConfirmar)), l => l };
+        v.as_array().into_iter().flatten().map(|t| MpvTrack { lang: lang(t), id: t["id"].to_string(), kind: s(t, "type"), code: s(t, "lang"), title: s(t, "title"), codec: s(t, "codec"), selected: t["selected"] == true }).collect()
+    }
+    fn show_tracks(&self) {
+        let g = self.ui.global::<Playback>();
+        let word = self.ui.global::<Str>().get_track();
+        let tracks = self.tracks();
+        let name = |t: &MpvTrack| match t.lang {
+            Some(l) => self.lang_name(l),
+            None if !t.code.is_empty() && t.code != "und" => t.code.to_uppercase().into(),
+            None => format!("{word} {}", t.id).into(),
+        };
+        let line = |t: &MpvTrack| Track { id: t.id.as_str().into(), label: name(t), detail: [t.title.as_str(), t.codec.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ").into(), selected: t.selected };
+        let mut audio: Vec<Track> = tracks.iter().filter(|t| t.kind == "audio").map(line).collect();
+        // Si el archivo no lo dice, el usuario puede aclararlo o corregir lo deducido.
+        let vague = tracks.iter().any(|t| t.kind == "audio" && lang::track(&t.code, &t.title) == Some(Lang::EspanolSinConfirmar));
+        if vague && let Some(p) = self.st.borrow().playing.as_ref().filter(|p| p.source.is_some()) {
+            let t = self.ui.global::<Str>();
+            let mut add = |id: &str, label: SharedString| audio.push(Track { id: id.into(), label, detail: t.get_mark_help(), selected: false });
+            if p.spanish != Some(Lang::Latino) { add("mark:lat", t.get_mark_latino()) }
+            if p.spanish != Some(Lang::Castellano) { add("mark:es", t.get_mark_castellano()) }
+            audio.push(Track { id: "voice".into(), label: t.get_voice_try(), detail: t.get_voice_try_help(), selected: false });
+        }
+        g.set_audio(model(audio));
+        let subs: Vec<&MpvTrack> = tracks.iter().filter(|t| t.kind == "sub").collect();
+        let mut rows = vec![Track { id: "no".into(), label: self.ui.global::<Str>().get_none(), detail: "".into(), selected: !subs.iter().any(|t| t.selected) }];
+        rows.extend(subs.into_iter().map(line));
+        if let Some(p) = &self.st.borrow().playing {
+            let mut order: Vec<usize> = (0..p.external.len()).collect();
+            order.sort_by_key(|i| p.external[*i].0);
+            rows.extend(order.into_iter().map(|i| Track { id: format!("x{i}").into(), label: self.lang_name(p.external[i].0), detail: "OpenSubtitles".into(), selected: false }));
+        }
+        // Varias pistas del mismo idioma se numeran para poder distinguirlas.
+        let mut seen = std::collections::HashMap::<SharedString, u32>::new();
+        for r in &mut rows {
+            let n = seen.entry(r.label.clone()).or_default();
+            *n += 1;
+            if *n > 1 { r.label = format!("{} · {n}", r.label).into() }
+        }
+        g.set_subtitles(model(rows));
+    }
+    pub fn pick_audio(self: &Rc<Self>, id: &str) {
+        let mark = match id { "mark:lat" => Lang::Latino, "mark:es" => Lang::Castellano, "voice" => { self.listen(true); return } _ => {
+            let l = self.tracks().iter().find(|t| t.kind == "audio" && t.id == id).and_then(|t| t.lang);
+            if let Some(l) = l { self.remember(|c| c.audio = Some(l)) }
+            let _ = self.player.set("aid", id);
+            return;
+        } };
+        let key = self.st.borrow().playing.as_ref().and_then(|p| p.source.as_ref()).map(|s| s.0.clone());
+        if let Some(k) = key { self.mark_spanish(&k, mark) }
+    }
+    /// Averigua qué español lleva el archivo abierto y lo recuerda para la lista de fuentes.
+    fn learn_spanish(self: &Rc<Self>) {
+        let tracks = self.tracks();
+        let audio: Vec<(&str, &str)> = tracks.iter().filter(|t| t.kind == "audio").map(|t| (t.code.as_str(), t.title.as_str())).collect();
+        {
+            let st = &mut *self.st.borrow_mut();
+            let Some(p) = &mut st.playing else { return };
+            let Some((key, name)) = &p.source else { return };
+            p.spanish = st.marked.get(key).copied().or_else(|| lang::deduce_spanish(&audio, name, p.wanted.meta.country.as_deref().unwrap_or("")));
+            let langs: Vec<Option<Lang>> = audio.iter().map(|(c, t)| match lang::track(c, t) { Some(Lang::EspanolSinConfirmar) => p.spanish.or(Some(Lang::EspanolSinConfirmar)), l => l }).collect();
+            // Con pistas sin idioma no se puede afirmar qué falta.
+            if langs.is_empty() || langs.contains(&None) { return }
+            let mut found: Vec<Lang> = langs.into_iter().flatten().filter(|l| matches!(l, Lang::Castellano | Lang::Latino | Lang::EspanolSinConfirmar)).collect();
+            found.sort();
+            found.dedup();
+            if st.learned.get(key) == Some(&found) { return }
+            // Con miles de archivos se empieza de nuevo: solo es una ayuda.
+            if st.learned.len() > 5000 { st.learned.clear() }
+            st.learned.insert(key.clone(), found);
+            let _ = self.store.set_setting(1, "learned-spanish", &st.learned);
+        }
+        self.refresh_spanish();
+    }
+
+    pub fn pick_subtitle(&self, id: &str) {
+        if let Some(i) = id.strip_prefix('x').and_then(|i| i.parse::<usize>().ok()) {
+            let s = { let mut st = self.st.borrow_mut(); let Some(p) = &mut st.playing else { return }; if i >= p.external.len() { return } p.external.remove(i) };
+            // Se descarga aparte para no congelar la interfaz.
+            let _ = self.player.command_async(&["sub-add", &s.1.url, "select", "OpenSubtitles", &s.1.lang]);
+            return;
+        }
+        let _ = self.player.set("sid", id);
+    }
+
+    fn choose_tracks(&self) {
+        let (mut wanted, sub) = { let st = self.st.borrow(); (st.settings.preferences().languages, st.settings.subtitles) };
+        // Lo elegido a mano en esta obra va primero.
+        if let Some(l) = self.choice().audio { wanted.insert(0, l) }
+        let tracks = self.tracks();
+        let audio: Vec<(&MpvTrack, Option<Lang>)> = tracks.iter().filter(|t| t.kind == "audio").map(|t| (t, t.lang)).collect();
+        let hit = best(&audio.iter().map(|a| a.1).collect::<Vec<_>>(), &wanted);
+        if let Some(i) = hit { let _ = self.player.set("aid", &audio[i].0.id); }
+        let heard = hit.and_then(|i| audio[i].1).or_else(|| audio.iter().find(|a| a.0.selected).and_then(|a| a.1));
+        // Con el audio ya en el idioma del usuario no hacen falta subtítulos.
+        let ok = wanted.is_empty() || hit.is_some() || sub.is_some_and(|s| heard == Some(s));
+        if let Some(p) = &mut self.st.borrow_mut().playing { p.audio_ok = ok }
+        self.show_tracks();
+        self.choose_subtitle();
+    }
+    /// Activa subtítulos si el audio no está en el idioma del usuario. Se llama otra vez al llegar los externos.
+    fn choose_subtitle(&self) {
+        let chosen = self.choice().subtitles;
+        let (sub, external) = {
+            let st = self.st.borrow();
+            let Some(p) = &st.playing else { return };
+            let by_hand = chosen.is_some();
+            let Some(sub) = (match &chosen { Some(l) => l.first().copied(), None => st.settings.subtitles }) else { return };
+            if p.audio_ok && !by_hand || p.chosen || p.duration <= 0.0 && self.ui.global::<Playback>().get_buffering() { return }
+            (sub, p.external.iter().map(|e| Some(e.0)).collect::<Vec<_>>())
+        };
+        let tracks = self.tracks();
+        // Los "forzados" solo traducen carteles.
+        let inside: Vec<&MpvTrack> = tracks.iter().filter(|t| t.kind == "sub" && !t.title.to_lowercase().contains("forc") && !t.title.to_lowercase().contains("forz")).collect();
+        let langs: Vec<_> = inside.iter().map(|t| lang::track(&t.code, &t.title)).collect();
+        let id: Option<SharedString> = best(&langs, &[sub]).map(|i| inside[i].id.as_str().into()).or_else(|| best(&external, &[sub]).map(|i| format!("x{i}").into()));
+        if let Some(id) = id {
+            if let Some(p) = &mut self.st.borrow_mut().playing { p.chosen = true }
+            self.pick_subtitle(&id);
+        }
+    }
+}
+
+/// Guarda un minuto de una pista en un WAV, con otro mpv para no tocar lo que se está viendo.
+fn extract(url: &str, headers: &[String], aid: &str, start: f64, wav: &std::path::Path) -> Result<(), Error> {
+    let fail = |e: lumbra_mpv::Error| Error::Data(e.to_string());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (start, path) = (format!("{start:.0}"), wav.to_string_lossy().into_owned());
+    let p = Player::new(&[("vid", "no"), ("sid", "no"), ("aid", aid), ("start", &start), ("length", "75"), ("ao", "pcm"), ("ao-pcm-file", &path), ("audio-format", "s16"),
+        ("audio-samplerate", "16000"), ("audio-channels", "mono"), ("network-timeout", "20"), ("demuxer-max-bytes", "32MiB")], move |e| if let Event::EndFile { error, .. } = e { let _ = tx.send(error); }).map_err(fail)?;
+    for h in headers { p.command(&["change-list", "http-header-fields", "append", h]).map_err(fail)?; }
+    p.load(url).map_err(fail)?;
+    let end = rx.recv_timeout(std::time::Duration::from_secs(90)).map_err(|_| Error::Timeout)?;
+    // Al soltarlo se cierra el fichero.
+    drop(p);
+    end.map_or(Ok(()), |e| Err(Error::Data(e)))
+}
+
+/// Mejor pista para los idiomas pedidos. Un "español" sin variante sirve si no hay nada más preciso;
+/// la variante contraria no se elige nunca por su cuenta.
+fn best(tracks: &[Option<Lang>], wanted: &[Lang]) -> Option<usize> {
+    wanted.iter().find_map(|w| tracks.iter().position(|t| *t == Some(*w))).or_else(|| {
+        wanted.iter().any(|w| matches!(w, Lang::Castellano | Lang::Latino)).then(|| tracks.iter().position(|t| *t == Some(Lang::EspanolSinConfirmar)))?
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Lang::*;
+    #[test]
+    fn spanish_variants_are_not_mixed() {
+        let t = [Some(English), Some(Latino), Some(EspanolSinConfirmar), Some(Castellano)];
+        assert_eq!(best(&t, &[Castellano]), Some(3));
+        assert_eq!(best(&t, &[Latino]), Some(1));
+        assert_eq!(best(&t[..3], &[Castellano]), Some(2));
+        assert_eq!(best(&t[..2], &[Castellano]), None);
+        assert_eq!(best(&t[..2], &[Castellano, Latino]), Some(1));
+        assert_eq!(best(&t, &[]), None);
+    }
+    #[test]
+    fn time_text() { assert_eq!([clock(65.0), clock(3725.9), clock(-1.0)], ["1:05", "1:02:05", "0:00"]); }
+}

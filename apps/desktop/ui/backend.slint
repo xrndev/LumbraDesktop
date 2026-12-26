@@ -1,0 +1,372 @@
+export enum Page { home, search, library, addons, settings, details, sources, player, profiles, browse, downloads }
+
+export struct Poster { id: string, title: string, label: string, year: string, image: image, progress: float }
+// `first`: primera carátula a la vista si la fila se ha desplazado con el ratón.
+export struct Rail { title: string, items: [Poster], first: int, more: bool }
+export struct Episode { id: string, number: int, title: string, overview: string, date: string, progress: float, watched: bool }
+export struct Detail {
+    title: string, year: string, rating: string, runtime: string, genres: string, cast: string,
+    description: string, image: image, in-library: bool, series: bool, resume: string,
+}
+// Botón con identificador, para filas que decide Rust.
+export struct Action { id: string, name: string, active: bool }
+// state: 0 en espera, 1 lista, 2 descargando
+export struct DownloadRow { title: string, detail: string, progress: float, state: int }
+export struct Tag { text: string, tone: int }
+export struct ListRow { id: int, name: string, count: int, has: bool }
+export struct Source { title: string, debrid: string, origin: string, tracker: string, resolution: string, tags: [Tag], size: string, seeders: string, cached: int }
+export struct AddonRow { name: string, detail: string, enabled: bool, plugin: bool }
+// kind: 0 opción, 1 texto, 2 título de grupo, 3 acción
+export struct SettingRow { label: string, help: string, value: string, kind: int, secret: bool }
+export struct ProfileRow { name: string, color: int, active: bool, kids: bool, locked: bool }
+export struct Track { id: string, label: string, detail: string, selected: bool }
+
+export global Ui {
+    in-out property <Page> page: home;
+    in-out property <bool> nav: false;
+    in-out property <bool> controls: true;
+    in-out property <string> toast;
+    in property <bool> kids;
+    // Ventana pequeña siempre visible.
+    in-out property <bool> floating;
+    callback float();
+    callback go(Page);
+    callback back();
+    callback fullscreen();
+    callback user-active();
+}
+
+export global Catalog {
+    in property <[Rail]> home;
+    in property <[Rail]> search;
+    in property <[Rail]> library;
+    in-out property <int> home-row;
+    in-out property <int> home-col;
+    in property <image> hero;
+    in-out property <string> hero-id;
+    in-out property <string> hero-shown;
+    in property <string> hero-text;
+    in property <bool> loading;
+    in-out property <string> query;
+    callback seen(Page, int, int, int);
+    callback scroll(Page, int, int);
+    callback open(Page, int, int);
+    callback browse(int);
+    callback find(string);
+    callback remove(int, int);
+}
+
+// Explorar: catálogo con filtros.
+export global Browse {
+    in property <string> title;
+    in property <[string]> chips;
+    in property <[Rail]> grid;
+    in property <bool> loading;
+    in-out property <int> row;
+    in-out property <int> col;
+    // Cambia al empezar otra búsqueda, para volver arriba.
+    in-out property <bool> reset;
+    // Opciones del filtro abierto.
+    in-out property <bool> open;
+    in property <[string]> options;
+    in property <int> current;
+    callback pick(int);
+    callback choose(int);
+}
+
+// Plataformas del inicio.
+export global Services {
+    in-out property <bool> open;
+    in property <[ListRow]> rows;
+    callback toggle(int);
+    callback shift(int, int);
+    callback done();
+}
+
+export global Downloads {
+    in property <[DownloadRow]> rows;
+    callback pick(int);
+    callback remove(int);
+}
+
+// Enviar a la tele.
+export global Cast {
+    in-out property <bool> open;
+    in property <bool> searching;
+    in property <[string]> rows;
+    callback find();
+    callback pick(int);
+    // Seguir viendo aquí.
+    callback leave();
+}
+
+export global Pin {
+    in-out property <bool> open;
+    in property <string> title;
+    in property <string> hint;
+    in property <string> error;
+    callback done(string);
+}
+
+export global Details {
+    in property <Detail> item;
+    in property <[int]> seasons;
+    in property <int> season;
+    in property <[Episode]> episodes;
+    in property <bool> loading;
+    callback play();
+    callback sources();
+    callback episode(int);
+    callback select-season(int);
+    in property <[Action]> actions;
+    callback action(string);
+    // Marca o desmarca un episodio como visto.
+    callback mark(int);
+    callback save();
+}
+
+export global Lists {
+    in-out property <bool> open;
+    in property <bool> manage;
+    in property <[ListRow]> rows;
+    callback administer();
+    callback toggle(int);
+    callback create(string);
+    callback rename(int, string);
+    callback remove(int);
+}
+
+export global Sources {
+    in-out property <string> title;
+    in property <[Source]> items;
+    callback download(int);
+    in property <bool> loading;
+    in property <int> hidden;
+    in property <int> need-debrid;
+    in property <string> language;
+    in property <string> resolution;
+    in property <bool> cached-only;
+    callback play(int);
+    callback cycle-language();
+    callback cycle-resolution();
+    callback toggle-cached();
+    in property <string> origin;
+    callback cycle-origin();
+    // El usuario se ha puesto a elegir.
+    callback hold();
+}
+
+export global Playback {
+    in property <string> title;
+    // Tele en la que se está viendo.
+    in property <string> tv;
+    in property <bool> paused;
+    in property <bool> buffering;
+    in property <float> position;
+    in property <float> duration;
+    in property <string> position-text;
+    in property <string> duration-text;
+    in-out property <float> volume: 100;
+    in property <[Track]> audio;
+    in property <[Track]> subtitles;
+    in property <bool> has-next;
+    callback toggle();
+    callback seek-by(float);
+    callback seek-to(float);
+    callback set-volume(float);
+    callback pick-audio(string);
+    callback pick-subtitle(string);
+    callback next();
+    // Texto del botón de saltar; vacío si no toca.
+    in property <string> skip;
+    // Segundos para el siguiente episodio; 0 sin cuenta atrás y -1 si no toca.
+    in property <int> next-in: -1;
+    in property <string> next-title;
+    in property <[Track]> tweaks;
+    callback skip-now();
+    callback stay();
+    callback tweak(string);
+}
+
+export global Config {
+    in property <[AddonRow]> addons;
+    in property <[SettingRow]> settings;
+    in property <[ProfileRow]> profiles;
+    in property <bool> busy;
+    callback pick-profile(int);
+    callback add-profile(string);
+    // 0 PIN, 1 infantil, 2 quitar.
+    callback edit-profile(int, int);
+    callback add-addon(string);
+    callback toggle-addon(int);
+    callback remove-addon(int);
+    callback change(int, int);
+    callback set-text(int, string);
+}
+
+// Textos que elige el código Rust.
+export global Str {
+    out property <string> trailer: @tr("Tráiler");
+    out property <string> similar: @tr("Parecidos");
+    out property <string> download-action: @tr("Descargar");
+    out property <string> mark-watched: @tr("Marcar como vista");
+    out property <string> is-watched: @tr("Vista");
+    out property <string> mark-season: @tr("Marcar temporada como vista");
+    out property <string> season-watched: @tr("Temporada vista");
+    out property <string> not-downloadable: @tr("Esta fuente no se puede descargar");
+    out property <string> already-downloaded: @tr("Ya está descargado");
+    out property <string> download-added: @tr("Añadido a Descargas");
+    out property <string> download-done: @tr("Descargado");
+    out property <string> download-ready: @tr("Listo para ver sin conexión");
+    out property <string> file-missing: @tr("El archivo ya no está en su carpeta");
+    out property <string> link-expired: @tr("El enlace ha caducado. Vuelve a elegir la fuente.");
+    out property <string> paused: @tr("En pausa");
+    out property <string> queued: @tr("En espera");
+    out property <string> connecting: @tr("Conectando con la tele…");
+    out property <string> tv-lost: @tr("Se ha perdido la conexión con la tele");
+    out property <string> faster: @tr("Más rápido");
+    out property <string> slower: @tr("Más lento");
+    out property <string> set-folder: @tr("Carpeta de descargas");
+    out property <string> donate: @tr("Apoyar Lumbra");
+    out property <string> donate-help: @tr("Lumbra es gratis. Si te gusta, puedes invitar a un café.");
+    out property <string> movies: @tr("Películas");
+    out property <string> series: @tr("Series");
+    out property <string> continue-watching: @tr("Seguir viendo");
+    out property <string> week: @tr("Lo más visto de la semana");
+    out property <string> new: @tr("Recién añadido");
+    out property <string> library: @tr("Biblioteca");
+    out property <string> cached: @tr("en caché");
+    out property <string> download: @tr("descargar");
+    out property <string> mark-latino: @tr("Este español es latino");
+    out property <string> mark-castellano: @tr("Este español es de España");
+    out property <string> mark-help: @tr("Se recordará para este archivo");
+    out property <string> set-platforms: @tr("Plataformas en el inicio");
+    out property <string> set-platforms-help: @tr("Catálogos de JustWatch, según tu país.");
+    out property <string> new-episodes: @tr("Episodios nuevos");
+    out property <string> explore: @tr("Explorar");
+    out property <string> platform: @tr("Plataforma");
+    out property <string> kind: @tr("Tipo");
+    out property <string> genre: @tr("Género");
+    out property <string> year: @tr("Año");
+    out property <string> score: @tr("Nota");
+    out property <string> order: @tr("Orden");
+    out property <string> newest: @tr("Más reciente");
+    out property <string> sure: @tr("¿Seguro?");
+    out property <string> searching: @tr("Buscando la mejor fuente…");
+    out property <string> unsure: @tr("Ninguna fuente lista confirma tu idioma. Elige tú.");
+    out property <string> skip-intro: @tr("Saltar cabecera");
+    out property <string> skip-recap: @tr("Saltar resumen");
+    out property <string> skipped: @tr("Cabecera saltada");
+    out property <string> skip-ask: @tr("Mostrar botón");
+    out property <string> skip-auto: @tr("Automático");
+    out property <string> sub-later: @tr("Retrasar subtítulos");
+    out property <string> sub-sooner: @tr("Adelantar subtítulos");
+    out property <string> sub-bigger: @tr("Subtítulos más grandes");
+    out property <string> sub-smaller: @tr("Subtítulos más pequeños");
+    out property <string> white: @tr("Blanco");
+    out property <string> yellow: @tr("Amarillo");
+    out property <string> blue: @tr("Azul claro");
+    out property <string> grey: @tr("Gris");
+    out property <string> voice-try: @tr("Averiguarlo por la voz");
+    out property <string> voice-try-help: @tr("Escucha unos minutos del vídeo");
+    out property <string> voice-need: @tr("Descarga antes el reconocimiento de voz en Ajustes");
+    out property <string> listening: @tr("Escuchando… Puedes seguir viendo el vídeo");
+    out property <string> voice-result: @tr("Según la voz");
+    out property <string> voice-unknown: @tr("No se ha podido distinguir por la voz");
+    out property <string> pin-new: @tr("Elige un PIN de 4 a 8 números");
+    out property <string> pin-enter: @tr("Escribe el PIN de este perfil");
+    out property <string> pin-rule: @tr("Tiene que tener entre 4 y 8 números");
+    out property <string> pin-bad: @tr("PIN incorrecto");
+    out property <string> not-allowed: @tr("Entra antes en un perfil que no sea infantil");
+    out property <string> kids-hint: @tr("Pon un PIN a los demás perfiles para que no se pueda salir del infantil");
+    out property <string> backup-done: @tr("Copia guardada");
+    out property <string> restore-done: @tr("Copia restaurada");
+    out property <string> connected: @tr("Conectado");
+    out property <string> connect: @tr("Conectar");
+    out property <string> trakt-need: @tr("Escribe antes el identificador y el secreto de tu aplicación de Trakt");
+    out property <string> trakt-lost: @tr("Trakt ha retirado el permiso. Vuelve a conectarlo en Ajustes.");
+    out property <string> update-none: @tr("Las actualizaciones aún no están disponibles");
+    out property <string> update-ready: @tr("Hay una versión nueva en Ajustes:");
+    out property <string> update-latest: @tr("Ya tienes la última versión");
+    out property <string> downloading: @tr("Descargando…");
+    out property <string> installed: @tr("Instalado");
+    out property <string> group-backup: @tr("Copia de seguridad");
+    out property <string> set-services: @tr("Elegir plataformas");
+    out property <string> set-update: @tr("Buscar actualizaciones");
+    out property <string> set-auto: @tr("Reproducir la mejor fuente sin preguntar");
+    out property <string> set-auto-help: @tr("Solo si está lista y en tu idioma confirmado. Si no, eliges tú.");
+    out property <string> set-voice: @tr("Distinguir castellano y latino por la voz");
+    out property <string> set-voice-help: @tr("Descarga 190 MB. Se usa solo si el archivo no lo aclara.");
+    out property <string> set-sub-color: @tr("Color de los subtítulos");
+    out property <string> set-skip: @tr("Saltar cabeceras y resúmenes");
+    out property <string> set-skip-help: @tr("Si el archivo no los marca, se consultan en TheIntroDB e IntroDB.");
+    out property <string> set-trakt-id: @tr("Identificador de la aplicación");
+    out property <string> set-trakt-help: @tr("Créala gratis en trakt.tv/oauth/applications.");
+    out property <string> set-trakt-secret: @tr("Secreto de la aplicación");
+    out property <string> set-trakt: @tr("Sincronizar lo visto");
+    out property <string> set-trakt-use: @tr("Solo para este perfil.");
+    out property <string> set-backup: @tr("Guardar una copia");
+    out property <string> set-backup-help: @tr("Incluye las direcciones de tus addons, que pueden llevar claves.");
+    out property <string> set-restore: @tr("Restaurar una copia");
+    out property <string> set-restore-help: @tr("Sustituye todos los perfiles y datos actuales.");
+    out property <string> history: @tr("Historial");
+    out property <string> popular: @tr("Popular");
+    out property <string> featured: @tr("Destacadas");
+    out property <string> resume: @tr("Continuar");
+    out property <string> play: @tr("Reproducir");
+    out property <string> offline: @tr("Sin conexión. Comprueba tu red y vuelve a intentarlo.");
+    out property <string> addon-added: @tr("Añadido correctamente");
+    out property <string> addon-bad: @tr("Esa dirección no es un addon ni un repositorio de plugins válido");
+    out property <string> key-ok: @tr("Clave correcta");
+    out property <string> key-bad: @tr("La clave no es válida");
+    out property <string> key-unsaved: @tr("No se ha podido guardar la clave en el sistema");
+    out property <string> not-cached: @tr("El servicio debrid aún no tiene este archivo. Prueba otra fuente.");
+    out property <string> no-video: @tr("Esa fuente no contiene el vídeo pedido");
+    out property <string> need-debrid: @tr("Esta fuente necesita un servicio debrid. Configúralo en Ajustes.");
+    out property <string> not-supported: @tr("Este tipo de enlace no es compatible");
+    out property <string> play-error: @tr("No se ha podido reproducir. Prueba otra fuente.");
+    out property <string> preparing: @tr("Preparando la reproducción…");
+    out property <string> any: @tr("Todos");
+    out property <string> yes: @tr("Sí");
+    out property <string> no: @tr("No");
+    out property <string> none: @tr("Ninguno");
+    out property <string> not-set: @tr("Sin configurar");
+    out property <string> saved: @tr("Guardada");
+    out property <string> castellano: @tr("Español (España)");
+    out property <string> latino: @tr("Español (Latinoamérica)");
+    out property <string> spanish-unknown: @tr("Español (sin confirmar)");
+    out property <string> english: @tr("Inglés");
+    out property <string> portuguese: @tr("Portugués");
+    out property <string> brazilian: @tr("Portugués (Brasil)");
+    out property <string> french: @tr("Francés");
+    out property <string> italian: @tr("Italiano");
+    out property <string> german: @tr("Alemán");
+    out property <string> japanese: @tr("Japonés");
+    out property <string> track: @tr("Pista");
+    out property <string> group-general: @tr("General");
+    out property <string> group-sources: @tr("Fuentes");
+    out property <string> group-player: @tr("Reproductor");
+    out property <string> group-debrid: @tr("Servicios debrid");
+    out property <string> group-other: @tr("Metadatos");
+    out property <string> set-language: @tr("Idioma de la aplicación");
+    out property <string> set-oled: @tr("Negro puro (OLED)");
+    out property <string> main-profile: @tr("Principal");
+    out property <string> set-audio: @tr("Idioma de audio preferido");
+    out property <string> set-audio2: @tr("Segundo idioma de audio");
+    out property <string> set-only: @tr("Ocultar otros idiomas");
+    out property <string> set-only-help: @tr("Las fuentes que no indican idioma se siguen mostrando.");
+    out property <string> set-max: @tr("Resolución máxima");
+    out property <string> set-size: @tr("Tamaño máximo");
+    out property <string> set-cam: @tr("Mostrar grabaciones de cine (CAM)");
+    out property <string> set-cached: @tr("Solo fuentes en caché");
+    out property <string> set-subs: @tr("Idioma de subtítulos");
+    out property <string> set-subs-help: @tr("Se activan solos cuando el audio no está en tu idioma.");
+    out property <string> set-sub-size: @tr("Tamaño de los subtítulos");
+    out property <string> set-sub-box: @tr("Fondo en los subtítulos");
+    out property <string> set-next: @tr("Reproducir el siguiente episodio");
+    out property <string> set-external: @tr("Reproductor externo");
+    out property <string> set-external-help: @tr("Ruta del programa. Déjalo vacío para usar el reproductor de Lumbra.");
+    out property <string> set-tmdb: @tr("Clave de TMDB");
+    out property <string> set-tmdb-help: @tr("Fichas en tu idioma. También la necesitan los plugins.");
+    out property <string> set-key-help: @tr("Se guarda cifrada en el sistema.");
+}

@@ -1,0 +1,129 @@
+//! Ajustes de cada perfil y claves guardadas en el almacén seguro del sistema.
+use lumbra_core::debrid::Service;
+use lumbra_core::filter::Preferences;
+use lumbra_core::lang::Lang;
+use lumbra_core::platforms;
+use lumbra_core::release::Resolution;
+use serde::{Deserialize, Serialize};
+
+/// Qué hacer con cabeceras y resúmenes.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Skip { Off, Ask, Auto }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub language: String,
+    pub oled: bool,
+    /// Filas de Netflix y demás plataformas en el inicio.
+    pub platforms: bool,
+    /// Códigos de las plataformas elegidas, en orden.
+    pub services: Vec<String>,
+    /// Reproducir sin pasar por la lista de fuentes.
+    pub auto_source: bool,
+    pub skip: Skip,
+    pub subtitle_color: String,
+    pub audio: Option<Lang>,
+    pub audio2: Option<Lang>,
+    pub subtitles: Option<Lang>,
+    pub subtitle_scale: u32,
+    pub subtitle_box: bool,
+    pub auto_next: bool,
+    pub external_player: String,
+    pub volume: f32,
+    pub sources: Preferences,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        let language = system_language(&sys_locale::get_locale().unwrap_or_default());
+        let audio = native(language);
+        Self {
+            language: language.into(), oled: false, platforms: true, services: platforms::DEFAULT.map(Into::into).into(),
+            auto_source: true, skip: Skip::Ask, subtitle_color: COLORS[0].into(), audio, audio2: None, subtitles: audio,
+            subtitle_scale: 100, subtitle_box: false, auto_next: true, external_player: String::new(), volume: 100.0,
+            sources: Preferences::default(),
+        }
+    }
+}
+impl Settings {
+    pub fn preferences(&self) -> Preferences {
+        Preferences { languages: [self.audio, self.audio2].into_iter().flatten().collect(), ..self.sources.clone() }
+    }
+}
+
+/// Código, nombre y código para TMDB.
+pub const LANGUAGES: [(&str, &str, &str); 7] = [
+    ("es", "Español (España)", "es-ES"), ("es_419", "Español (Latinoamérica)", "es-MX"), ("en", "English", "en-US"),
+    ("pt", "Português", "pt-BR"), ("fr", "Français", "fr-FR"), ("it", "Italiano", "it-IT"), ("de", "Deutsch", "de-DE"),
+];
+pub const AUDIO: [Option<Lang>; 10] = [
+    None, Some(Lang::Castellano), Some(Lang::Latino), Some(Lang::English), Some(Lang::Portuguese), Some(Lang::Brazilian),
+    Some(Lang::French), Some(Lang::Italian), Some(Lang::German), Some(Lang::Japanese),
+];
+pub const COLORS: [&str; 4] = ["#FFFFFF", "#FFE45C", "#7FE3FF", "#BDBDBD"];
+pub const RESOLUTIONS: [Resolution; 3] = [Resolution::P720, Resolution::P1080, Resolution::P2160];
+pub const SIZES: [Option<u64>; 6] = [None, Some(2 << 30), Some(5 << 30), Some(10 << 30), Some(20 << 30), Some(50 << 30)];
+
+fn system_language(locale: &str) -> &'static str {
+    let l = locale.to_lowercase().replace('_', "-");
+    match l.split('-').next().unwrap_or("") {
+        "es" => if l == "es" || l.starts_with("es-es") { "es" } else { "es_419" },
+        "pt" => "pt", "fr" => "fr", "it" => "it", "de" => "de",
+        "ca" | "gl" | "eu" => "es",
+        _ => "en",
+    }
+}
+fn native(language: &str) -> Option<Lang> {
+    Some(match language { "es" => Lang::Castellano, "es_419" => Lang::Latino, "pt" => Lang::Brazilian, "fr" => Lang::French, "it" => Lang::Italian, "de" => Lang::German, _ => Lang::English })
+}
+
+/// País del sistema e idioma de las fichas de las plataformas.
+pub fn region(language: &str) -> (String, &'static str) {
+    let locale = sys_locale::get_locale().unwrap_or_default();
+    let country = locale.split(['-', '_']).skip(1).find(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_alphabetic())).unwrap_or("ES").to_uppercase();
+    (country, match language { "pt" => "pt", "fr" => "fr", "it" => "it", "de" => "de", l if l.starts_with("es") => "es", _ => "en" })
+}
+
+/// Siguiente opción en una lista circular.
+pub fn cycle<T: PartialEq + Clone>(options: &[T], current: &T, by: i32) -> T {
+    let i = options.iter().position(|o| o == current).unwrap_or(0) as i32;
+    options[(i + by).rem_euclid(options.len() as i32) as usize].clone()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Key {
+    Group, Language, Oled, Platforms, Services, Update, AutoSource, Voice, Skip, SubtitleColor, Backup, Restore, Trakt, TraktId, TraktSecret, Audio, Audio2, Only, MaxResolution, MaxSize, Cam, Cached,
+    Subtitles, SubtitleSize, SubtitleBox, AutoNext, External, Folder, Donate, Debrid(Service), Tmdb,
+}
+
+/// Página de donaciones, fijada al compilar.
+pub const DONATE: Option<&str> = option_env!("LUMBRA_DONATE");
+
+pub fn secret_name(s: Service) -> &'static str {
+    match s { Service::RealDebrid => "real-debrid", Service::TorBox => "torbox", Service::Premiumize => "premiumize", Service::AllDebrid => "alldebrid" }
+}
+/// Las pruebas con guion nunca leen ni tocan las claves del usuario.
+const VAULT: &str = if cfg!(feature = "guion") { "Lumbra-pruebas" } else { "Lumbra" };
+pub fn secret(name: &str) -> Option<String> {
+    keyring::Entry::new(VAULT, name).ok()?.get_password().ok().filter(|s| !s.is_empty())
+}
+pub fn set_secret(name: &str, value: &str) -> Result<(), keyring::Error> {
+    let e = keyring::Entry::new(VAULT, name)?;
+    if value.is_empty() {
+        return match e.delete_credential() { Err(keyring::Error::NoEntry) => Ok(()), r => r };
+    }
+    e.set_password(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn languages_and_cycle() {
+        assert_eq!([system_language("es-ES"), system_language("es_MX"), system_language("es"), system_language("ja-JP")], ["es", "es_419", "es", "en"]);
+        assert_eq!((cycle(&[1, 2, 3], &1, -1), cycle(&[1, 2, 3], &3, 1)), (3, 1));
+        // Un ajuste antiguo o incompleto conserva lo que se entienda.
+        let s: Settings = serde_json::from_str(r#"{"oled":true}"#).unwrap();
+        assert!(s.oled && s.auto_next);
+    }
+}

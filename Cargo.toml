@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/desktop"]
+
+[workspace.package]
+version = "0.4.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+rust-version = "1.95"
+
+[workspace.dependencies]
+libloading = "0.9"
+slint = { version = "1.19", default-features = false, features = ["compat-1-18", "std", "backend-winit", "renderer-femtovg"] }
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Casi tan rápido como release y mucho más corto de recompilar. Para probar la interfaz.
+[profile.rapido]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false

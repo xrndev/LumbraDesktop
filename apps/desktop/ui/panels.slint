@@ -1,0 +1,130 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Icon, Chip, Field, Button, Spinner } from "widgets.slint";
+import { Browse, Services, Pin, Config, Cast } from "backend.slint";
+
+// Fondo oscuro con una tarjeta centrada. Pulsar fuera cierra.
+component Sheet inherits Rectangle {
+    in property <string> title;
+    in property <length> card-w: 460px; in property <length> card-h: 540px;
+    // Medidas reales de la tarjeta, para lo que va dentro.
+    out property <length> in-w: card.width; out property <length> in-h: card.height;
+    callback close();
+    callback key(string);
+    // Falso si dentro hay un campo de texto, que toma él el teclado.
+    in property <bool> takes-keys: true;
+    background: #000000b0;
+    init => { if (root.takes-keys) { scope.focus(); } }
+    scope := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape || e.text == Key.Backspace || e.text == Key.Back) { root.close(); } else { root.key(e.text); }
+            accept
+        }
+    }
+    TouchArea { clicked => { root.close(); } }
+    card := Rectangle {
+        width: min(root.card-w, root.width - 60px); height: min(root.card-h, root.height - 60px); border-radius: 22px; background: #1b181e;
+        TouchArea {}
+        Text { x: 28px; y: 24px; width: parent.width - 56px; text: root.title; color: Theme.text; font-size: 24px; font-weight: 800; overflow: elide; }
+        @children
+    }
+}
+
+export component OptionsPanel inherits Sheet {
+    property <int> pick: Browse.current;
+    property <length> row-h: 48px;
+    title: @tr("Elige una opción");
+    card-h: min(540px, 92px + Browse.options.length * root.row-h);
+    function reveal() { list.content-y = min(0px, max(-root.pick * root.row-h + (list.visible-height - root.row-h) / 2, list.visible-height - Browse.options.length * root.row-h)); }
+    init => { root.reveal(); }
+    close => { Browse.open = false; }
+    key(t) => {
+        if (t == Key.UpArrow) { root.pick = max(0, root.pick - 1); root.reveal(); }
+        if (t == Key.DownArrow) { root.pick = min(Browse.options.length - 1, root.pick + 1); root.reveal(); }
+        if (t == Key.Return) { Browse.choose(root.pick); }
+    }
+    list := ListView {
+        x: 16px; y: 72px; width: root.in-w - 32px; height: root.in-h - 88px;
+        for o[i] in Browse.options: Rectangle {
+            width: list.visible-width; height: root.row-h; border-radius: 12px;
+            background: root.pick == i ? Theme.raised : ot.has-hover ? #252129 : transparent;
+            accessible-role: button; accessible-label: o; accessible-action-default => { Browse.choose(i); }
+            Text { x: 16px; width: parent.width - 60px; text: o; color: Browse.current == i ? Theme.gold : Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
+            if Browse.current == i: Icon { x: parent.width - 36px; path: Icons.check; width: 18px; tint: Theme.gold; }
+            ot := TouchArea { mouse-cursor: pointer; clicked => { Browse.choose(i); } }
+        }
+    }
+}
+
+// Enter activa o desactiva; izquierda y derecha cambian el orden.
+export component ServicesPanel inherits Sheet {
+    property <int> pick;
+    property <length> row-h: 54px;
+    title: @tr("Elegir plataformas");
+    card-w: 540px;
+    function reveal() { list.content-y = min(0px, max(-root.pick * root.row-h + (list.visible-height - root.row-h) / 2, list.visible-height - Services.rows.length * root.row-h)); }
+    function shift(i: int, by: int) {
+        if (Services.rows[i].has && i + by >= 0 && Services.rows[i + by].has) { Services.shift(Services.rows[i].id, by); root.pick = i + by; root.reveal(); }
+    }
+    close => { Services.done(); }
+    key(t) => {
+        if (t == Key.UpArrow) { root.pick = max(0, root.pick - 1); root.reveal(); }
+        if (t == Key.DownArrow) { root.pick = min(Services.rows.length - 1, root.pick + 1); root.reveal(); }
+        if (t == Key.LeftArrow) { root.shift(root.pick, -1); }
+        if (t == Key.RightArrow) { root.shift(root.pick, 1); }
+        if (t == Key.Return) { Services.toggle(Services.rows[root.pick].id); }
+    }
+    Text { x: 28px; y: 58px; text: @tr("Izquierda y derecha cambian el orden."); color: Theme.muted; font-size: 13px; }
+    list := ListView {
+        x: 16px; y: 86px; width: root.in-w - 32px; height: root.in-h - 102px;
+        for s[i] in Services.rows: Rectangle {
+            width: list.visible-width; height: root.row-h; border-radius: 12px;
+            background: root.pick == i ? Theme.raised : sv.has-hover ? #252129 : transparent;
+            accessible-role: button; accessible-label: s.name; accessible-action-default => { Services.toggle(s.id); }
+            sv := TouchArea { mouse-cursor: pointer; clicked => { root.pick = i; Services.toggle(s.id); } }
+            Rectangle { x: 14px; width: 26px; height: 26px; border-radius: 8px; background: s.has ? Theme.ember : #ffffff18; if s.has: Icon { path: Icons.check; width: 16px; tint: Theme.on-accent; } }
+            Text { x: 54px; width: parent.width - 170px; text: s.name; color: s.has ? Theme.text : Theme.muted; font-size: 16px; font-weight: 600; overflow: elide; }
+            if s.has && i > 0: Chip { x: parent.width - 108px; width: 46px; text: "▲"; clicked => { root.shift(i, -1); } }
+            if s.has && Services.rows[i + 1].has: Chip { x: parent.width - 56px; width: 46px; text: "▼"; clicked => { root.shift(i, 1); } }
+        }
+    }
+}
+
+export component PinPanel inherits Sheet {
+    title: Pin.title;
+    card-w: 420px; card-h: 220px; takes-keys: false;
+    close => { Pin.open = false; }
+    init => { field.take(); }
+    Text { x: 28px; y: 66px; width: root.in-w - 56px; text: Pin.error != "" ? Pin.error : Pin.hint; color: Pin.error != "" ? Theme.ember : Theme.muted; font-size: 15px; wrap: word-wrap; }
+    field := Field {
+        x: 24px; y: 128px; width: root.in-w - 48px; secret: true; placeholder: "PIN";
+        accepted(t) => { self.text = ""; Pin.done(t); }
+        leave(d) => { if (!d) { Pin.open = false; } }
+    }
+}
+
+export component CastPanel inherits Sheet {
+    property <int> pick;
+    title: @tr("Enviar a la tele");
+    card-h: 440px;
+    close => { Cast.open = false; }
+    key(t) => {
+        if (t == Key.UpArrow) { root.pick = max(0, root.pick - 1); }
+        if (t == Key.DownArrow) { root.pick = max(0, min(Cast.rows.length - 1, root.pick + 1)); }
+        if (t == Key.Return) { if (Cast.rows.length > 0) { Cast.pick(root.pick); } else if (!Cast.searching) { Cast.find(); } }
+    }
+    if Cast.searching: Spinner { y: 170px; }
+    if !Cast.searching && Cast.rows.length == 0: Text { x: 28px; y: 90px; width: root.in-w - 56px; text: @tr("No se ha encontrado ninguna tele. Tiene que estar encendida y en la misma red."); color: Theme.muted; font-size: 16px; wrap: word-wrap; }
+    if !Cast.searching && Cast.rows.length == 0: Button { x: 28px; y: 170px; width: self.min-width; primary: true; text: @tr("Buscar otra vez"); focused: true; clicked => { Cast.find(); } }
+    list := ListView {
+        x: 16px; y: 76px; width: root.in-w - 32px; height: root.in-h - 92px; visible: Cast.rows.length > 0;
+        for d[i] in Cast.rows: Rectangle {
+            width: list.visible-width; height: 56px; border-radius: 12px;
+            background: root.pick == i ? Theme.raised : dt.has-hover ? #252129 : transparent;
+            accessible-role: button; accessible-label: d; accessible-action-default => { Cast.pick(i); }
+            Icon { x: 16px; path: Icons.cast; width: 22px; tint: Theme.gold; }
+            Text { x: 54px; width: parent.width - 70px; text: d; color: Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
+            dt := TouchArea { mouse-cursor: pointer; clicked => { Cast.pick(i); } }
+        }
+    }
+}

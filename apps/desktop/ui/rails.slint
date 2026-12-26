@@ -1,0 +1,151 @@
+import { Theme, Motion, Icons } from "theme.slint";
+import { Icon } from "widgets.slint";
+import { Poster, Rail, Page, Catalog, Ui } from "backend.slint";
+
+component Card inherits Rectangle {
+    in property <Poster> poster;
+    in property <bool> focused;
+    callback activated;
+    width: Theme.card-w; height: Theme.card-h;
+    accessible-role: button;
+    accessible-label: poster.title + " " + poster.year;
+    accessible-action-default => { root.activated(); }
+    Rectangle {
+        x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px;
+        border-radius: 18px; background: Theme.accent;
+        opacity: root.focused ? 1 : touch.has-hover ? 0.45 : 0;
+        animate opacity { duration: Theme.quick; }
+    }
+    Rectangle {
+        border-radius: 14px; clip: true; background: Theme.surface;
+        // Solo se ve mientras no hay carátula.
+        Text { width: parent.width - 28px; text: poster.title; color: Theme.muted; font-size: 15px; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; }
+        Image { width: 100%; height: 100%; source: poster.image; image-fit: cover; }
+        if poster.progress > 0: Rectangle {
+            y: parent.height - 5px; height: 5px; background: #000000a0;
+            Rectangle { x: 0; width: parent.width * poster.progress; background: Theme.accent; }
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.activated(); } }
+}
+
+// Flecha en el borde de una fila, solo para ratón.
+component Arrow inherits Rectangle {
+    in property <bool> right;
+    in property <bool> shown;
+    callback clicked;
+    width: 56px; height: Theme.card-h;
+    visible: root.shown;
+    background: root.right ? @linear-gradient(90deg, Theme.clear 0%, Theme.bg 85%) : @linear-gradient(90deg, Theme.bg 15%, Theme.clear 100%);
+    Rectangle {
+        width: 42px; height: 42px; border-radius: 21px; background: touch.has-hover ? Theme.ember : #2c2730;
+        animate background { duration: Theme.quick; }
+        Icon { path: root.right ? Icons.right : Icons.left; width: 22px; tint: touch.has-hover ? Theme.on-accent : Theme.text; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Rails inherits Rectangle {
+    in property <Page> page;
+    in property <[Rail]> rails;
+    in-out property <int> sel-row;
+    in-out property <int> sel-col;
+    in property <bool> active: true;
+    // Cuadrícula: sin títulos de fila y con las filas más juntas.
+    in property <bool> grid;
+    property <length> head: root.grid ? 8px : 46px;
+    callback leave-up();
+    property <length> step: Theme.card-w + Theme.gap;
+    property <length> rail-h: Theme.card-h + (root.grid ? 52px : 104px);
+    property <int> visible-cols: max(1, floor((root.width - Theme.gutter) / step));
+    property <float> wheel;
+    property <float> side;
+    clip: true;
+
+    function notify() { Catalog.seen(root.page, root.sel-row, first(root.sel-row), root.visible-cols); }
+    pure function first(r: int) -> int { return r == root.sel-row ? max(0, min(root.sel-col - 1, rails[r].items.length - root.visible-cols)) : rails[r].first; }
+    pure function last(r: int) -> int { return max(0, rails[r].items.length - root.visible-cols); }
+    // Desplaza una fila sin saltar a ella; en la fila elegida, la selección acompaña.
+    function slide(r: int, by: int) {
+        slide-to(r, max(0, min(last(r), first(r) + by)));
+    }
+    function slide-to(r: int, to: int) {
+        if (to == first(r)) { return; }
+        if (r == root.sel-row) { root.sel-col = to == 0 ? 0 : to + 1; } else { Catalog.scroll(root.page, r, to); }
+        notify();
+    }
+    function slide-wheel(r: int, delta: float, step: float) {
+        if (root.side * delta < 0) { root.side = 0; }
+        root.side += delta;
+        if (abs(root.side) >= step) { slide(r, -(root.side > 0 ? floor(root.side / step) : ceil(root.side / step))); root.side = 0; }
+    }
+    changed visible-cols => { notify(); }
+    init => { notify(); }
+
+    public function key(text: string) -> bool {
+        if (rails.length == 0) { if (text == Key.LeftArrow) { Ui.nav = true; return true; } return false; }
+        if (text == Key.LeftArrow) { if (root.sel-col == 0) { Ui.nav = true; } else { root.sel-col -= 1; notify(); } return true; }
+        if (text == Key.RightArrow) { root.sel-col = max(0, min(rails[root.sel-row].items.length - 1, root.sel-col + 1)); notify(); return true; }
+        if (text == Key.DownArrow) { move(1); return true; }
+        if (text == Key.UpArrow) { if (root.sel-row == 0) { root.leave-up(); } else { move(-1); } return true; }
+        if (text == Key.Return) { Catalog.open(root.page, root.sel-row, root.sel-col); return true; }
+        return false;
+    }
+    public function move(by: int) {
+        root.sel-row = max(0, min(rails.length - 1, root.sel-row + by));
+        root.sel-col = min(root.sel-col, max(0, rails[root.sel-row].items.length - 1));
+        notify();
+    }
+
+    TouchArea {
+        scroll-event(e) => {
+            root.wheel += e.delta-y / 1px;
+            if (root.wheel <= -40) { root.wheel = 0; root.move(1); }
+            if (root.wheel >= 40) { root.wheel = 0; root.move(-1); }
+            accept
+        }
+        Rectangle {
+            y: -root.sel-row * root.rail-h;
+            height: rails.length * root.rail-h;
+            animate y { duration: Theme.smooth; easing: Motion.ease; }
+            for rail[r] in rails: Rectangle {
+                y: r * root.rail-h; height: root.rail-h;
+                // Las filas lejanas no se dibujan ni crean tarjetas.
+                property <bool> near: r >= root.sel-row - 1 && r <= root.sel-row + 4;
+                name := Text { x: Theme.gutter; y: 8px; text: rail.title; color: r == root.sel-row ? Theme.text : Theme.muted; font-size: 20px; font-weight: 700; }
+                // Rueda horizontal, panel táctil o Mayús + rueda; la rueda normal cambia de fila.
+                row-touch := TouchArea {
+                    scroll-event(e) => {
+                        if (e.modifiers.shift && e.delta-x == 0) { root.slide-wheel(r, e.delta-y / 1px, 30); return accept; }
+                        if (abs(e.delta-x / 1px) > abs(e.delta-y / 1px)) { root.slide-wheel(r, e.delta-x / 1px, 60); return accept; }
+                        reject
+                    }
+                if rail.more: Rectangle {
+                    x: Theme.gutter + name.preferred-width + 8px; y: 6px; width: all.preferred-width + 20px; height: 30px; border-radius: 15px;
+                    background: mt.has-hover ? #ffffff18 : transparent;
+                    accessible-role: button; accessible-label: @tr("Ver todo") + " " + rail.title; accessible-action-default => { Catalog.browse(r); }
+                    all := Text { text: @tr("Ver todo") + "  ›"; color: mt.has-hover ? Theme.ember : Theme.muted; font-size: 14px; font-weight: 600; }
+                    mt := TouchArea { mouse-cursor: pointer; clicked => { Catalog.browse(r); } }
+                }
+                if near: Rectangle {
+                    x: Theme.gutter - root.first(r) * root.step; y: root.head;
+                    width: rail.items.length * root.step; height: Theme.card-h;
+                    animate x { duration: Theme.smooth; easing: Motion.ease; }
+                    for poster[c] in rail.items: Rectangle {
+                        x: c * root.step; y: 0; width: Theme.card-w; height: parent.height + 40px;
+                        if c >= root.first(r) - 2 && c <= root.first(r) + root.visible-cols + 2: Card {
+                            y: 0; poster: poster;
+                            focused: root.active && r == root.sel-row && c == root.sel-col;
+                            activated => { root.sel-row = r; root.sel-col = c; Catalog.open(root.page, r, c); }
+                        }
+                        Text { y: Theme.card-h + 9px; x: 2px; width: parent.width - 4px; text: poster.label; font-size: 13px; font-weight: 600; overflow: elide;
+                            color: r == root.sel-row && c == root.sel-col && root.active ? Theme.text : Theme.muted; }
+                    }
+                }
+                if near: Arrow { x: 0; y: root.head; shown: row-touch.has-hover && root.first(r) > 0; clicked => { root.slide(r, -max(1, root.visible-cols - 1)); } }
+                if near: Arrow { right: true; x: parent.width - self.width; y: root.head; shown: row-touch.has-hover && root.first(r) < root.last(r); clicked => { root.slide(r, max(1, root.visible-cols - 1)); } }
+                }
+            }
+        }
+    }
+}

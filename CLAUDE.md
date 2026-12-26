@@ -1,0 +1,26 @@
+# Lumbra
+
+Reproductor de películas y series en Rust con interfaz Slint y vídeo con libmpv. Compatible con addons de Stremio, plugins de Nuvio y servicios debrid. GPL-3.0. Los textos y comentarios van en español.
+
+Etapa actual: escritorio Windows. Android y Fire TV empiezan cuando el usuario apruebe esta.
+
+## Partes
+- `crates/lumbra-core`: lógica sin interfaz.
+- `crates/lumbra-mpv`: envoltorio de libmpv.
+- `apps/desktop`: aplicación. `ui/` son las pantallas y `src/` el estado.
+- `tools/addon-prueba`: addon local con fuentes inventadas y tele DLNA simulada (`tele.mjs`).
+
+## Comandos
+- `sh scripts/check.sh`: errores de compilación.
+- `cargo test -p lumbra-core` y `cargo test -p lumbra-desktop`
+- `sh scripts/ui.sh <carpeta> "<guion>"`: maneja la app real y saca capturas.
+- `powershell -File scripts/instalador.ps1`: instalador.
+
+## Reglas
+- Nada de red ni disco lento en el hilo de la interfaz.
+- Castellano y latino no se mezclan ni se adivinan.
+- Biblioteca, historial y ajustes son de cada perfil; addons y claves debrid se comparten.
+- Un addon o plugin nunca abre ficheros locales: solo `begin` desde descargas o la línea de órdenes.
+- Las claves van al almacén del sistema, nunca al repositorio ni a los plugins.
+- Los cambios de base de datos se añaden al final de `MIGRATIONS`.
+- Las pruebas usan `LUMBRA_DATA` y la característica `guion`, que guarda las claves aparte: nunca los datos ni las claves reales del usuario.
