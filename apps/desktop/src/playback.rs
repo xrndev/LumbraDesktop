@@ -38,7 +38,17 @@ pub struct Playing {
     listening: bool,
     /// Lo último que se dijo a los controles de fuera: cuándo, segundo y si estaba en pausa.
     told: Option<(Instant, f64, bool)>,
+    /// Segundo en el que se abrió, por si falla antes de empezar.
+    from: f64,
+    /// Último salto pedido: el final puede llegar antes que la nueva posición.
+    goal: Option<(Instant, f64)>,
+    /// Ya se ha vuelto a abrir la misma fuente tras un corte.
+    again: bool,
+    /// Ya se ha buscado el episodio siguiente.
+    ahead: bool,
 }
+/// Segundos cargando sin avanzar antes de dar la fuente por perdida.
+const STUCK: u64 = 35;
 /// Segundos que dura el aviso del siguiente episodio.
 const COUNTDOWN: f64 = 10.0;
 
@@ -58,7 +68,8 @@ struct Choice {
 }
 impl Playing {
     pub fn source_key(&self) -> Option<String> { self.source.as_ref().map(|s| s.0.clone()) }
-    pub fn position(&self) -> f64 { self.position }
+    pub fn position(&self) -> f64 { if self.position > 0.0 { self.position } else { self.from } }
+    fn reached(&self) -> f64 { self.goal.filter(|g| g.0.elapsed().as_secs() < 4).map_or(self.position, |g| g.1.max(self.position)) }
     /// Dirección, cabeceras, título, nombre del archivo y segundo.
     pub fn for_tv(&self) -> (String, Vec<(String, String)>, String, String, f64) {
         let name = self.source.as_ref().map(|s| s.0.split('|').next().unwrap_or("").to_string()).filter(|n| n.contains('.')).unwrap_or_else(|| self.url.clone());
@@ -106,7 +117,7 @@ impl App {
         if let Some(p) = &mut self.st.borrow_mut().playing { p.chosen = false }
         let _ = self.player.set("start", &format!("{at:.0}"));
         let _ = self.player.set("pause", "no");
-        self.ui.global::<Playback>().set_buffering(true);
+        self.buffering(true);
         if let Err(e) = self.player.load(&url) { self.say(e.to_string().into()) }
     }
 
@@ -203,7 +214,7 @@ impl App {
         if !same && !std::mem::take(&mut self.st.borrow_mut().keep_speed) { let _ = self.player.set("speed", "1"); }
         let g = self.ui.global::<Playback>();
         g.set_title(wanted.title.as_str().into());
-        g.set_buffering(true);
+        self.buffering(true);
         g.set_position(0.0);
         g.set_duration(0.0);
         g.set_position_text("0:00".into());
@@ -236,7 +247,7 @@ impl App {
         self.st.borrow_mut().playing = Some(Playing {
             source: found.as_ref().map(|f| (file_key(f), f.release.languages.audio.clone())), spanish: None,
             wanted, group: found.and_then(|f| f.stream.behavior_hints.binge_group), position: 0.0, duration: 0.0, saved: Instant::now(), external: vec![], chosen: false, audio_ok: false,
-            url: url.into(), headers, segments: vec![], next_at: None, stay: false, finished: false, jumped: vec![], listening: false, told: None,
+            url: url.into(), headers, segments: vec![], next_at: None, stay: false, finished: false, jumped: vec![], listening: false, told: None, from: resume.map_or(0.0, |s| s - 2.0), goal: None, again: false, ahead: false,
         });
         self.add_subtitles(own);
         *self.waiting.borrow_mut() = Some(url.into());
@@ -262,7 +273,7 @@ impl App {
     /// Abre el vídeo pendiente, si no se ha salido antes del reproductor.
     pub fn load_waiting(&self) {
         let Some(url) = self.waiting.take() else { return };
-        if let Err(e) = self.player.load(&url) { eprintln!("{e}"); self.say(self.ui.global::<Str>().get_play_error()) }
+        if let Err(e) = self.player.load(&url) { note!("{e}"); self.say(self.ui.global::<Str>().get_play_error()) }
     }
 
     /// Guarda los subtítulos externos de idiomas conocidos, como mucho cuatro por idioma.
@@ -279,7 +290,7 @@ impl App {
     pub fn on_player(self: &Rc<Self>, event: Event) {
         let g = self.ui.global::<Playback>();
         match event {
-            Event::FileLoaded => { g.set_buffering(false); self.float_window(false); self.learn_spanish(); self.choose_tracks(); self.show_tweaks(); self.find_segments(); self.tell(true) }
+            Event::FileLoaded => { self.buffering(false); self.float_window(false); self.learn_spanish(); self.choose_tracks(); self.show_tweaks(); self.find_segments(); self.tell(true) }
             Event::TracksChanged => self.show_tracks(),
             Event::Position(t) => {
                 g.set_position(t as f32);
@@ -296,22 +307,56 @@ impl App {
                 if let Some(p) = &mut self.st.borrow_mut().playing { p.duration = d }
             }
             Event::Paused(p) => { g.set_paused(p); crate::device::set(!p && self.page() == Page::Player); self.float_window(false); self.tell(true); if p { self.save_position() } }
-            Event::Buffering(b) => g.set_buffering(b),
+            Event::Buffering(b) => self.buffering(b),
             Event::EndFile { finished, error } => {
                 if self.page() != Page::Player || !(finished || error.is_some()) { return }
-                if let Some(e) = error { eprintln!("reproducción: {e}"); self.say(self.ui.global::<Str>().get_play_error()); self.back(); return }
+                // Un corte de red también llega como final, a mitad del vídeo.
+                let cut = self.st.borrow().playing.as_ref().is_some_and(|p| p.source.is_some() && p.duration > 0.0 && p.reached() / p.duration <= 0.9);
+                if let Some(e) = &error { note!("reproducción: {e}") } else if cut { note!("reproducción: cortada antes de tiempo") }
+                if error.is_some() || cut { self.recover(error.is_none()); return }
                 let next = {
                     let mut st = self.st.borrow_mut();
                     let auto = st.settings.auto_next;
                     let Some(p) = &mut st.playing else { return };
-                    // Un corte de red también llega como final: solo cuenta si de verdad se acababa.
-                    if p.duration > 0.0 && p.position / p.duration > 0.9 { p.position = p.duration; p.finished = true }
+                    if p.duration > 0.0 && p.reached() / p.duration > 0.9 { p.position = p.duration; p.finished = true }
                     auto && !p.stay && p.position == p.duration && p.wanted.next().is_some()
                 };
                 if next { self.play_next() } else { self.back() }
             }
         }
     }
+
+    // ---- Fuentes que fallan ----
+    /// Marca si está cargando; si se queda así demasiado, la fuente se da por perdida.
+    fn buffering(&self, on: bool) {
+        self.ui.global::<Playback>().set_buffering(on);
+        if !on { self.stuck.stop(); return }
+        self.stuck.start(slint::TimerMode::SingleShot, std::time::Duration::from_secs(STUCK), || crate::app::with(|a| {
+            let g = a.ui.global::<Playback>();
+            // Con la ventana cerrada por Android no se está cargando nada.
+            if a.page() != Page::Player || !g.get_buffering() || a.casting() || a.waiting.borrow().is_some() || a.st.borrow().playing.as_ref().is_none_or(|p| p.source.is_none()) { return }
+            if g.get_paused() { a.buffering(true); return }
+            note!("reproducción: atascada");
+            a.recover(false);
+        }));
+    }
+    /// `same`: antes de cambiar merece la pena volver a abrir la misma.
+    fn recover(self: &Rc<Self>, same: bool) {
+        let (at, retry, worked) = {
+            let mut st = self.st.borrow_mut();
+            let Some(p) = &mut st.playing else { return };
+            let retry = same && !std::mem::replace(&mut p.again, true);
+            (p.position, retry, p.position - p.from > 120.0)
+        };
+        self.save_position();
+        if retry { self.reopen(at); return }
+        if self.next_source(worked) { self.buffering(true); return }
+        self.say(self.ui.global::<Str>().get_play_error());
+        self.back();
+    }
+    /// Se va a saltar a ese segundo.
+    pub fn sought(&self, to: f64) { if let Some(p) = &mut self.st.borrow_mut().playing { p.goal = Some((Instant::now(), to)) } }
+    pub fn sought_by(&self, by: f64) { if let Some(p) = &mut self.st.borrow_mut().playing { p.goal = Some((Instant::now(), p.reached() + by)) } }
 
     // ---- Cabeceras, créditos y episodio siguiente ----
     /// Tramos del archivo; si no los trae, se preguntan fuera.
@@ -332,13 +377,13 @@ impl App {
         let http = self.http.clone();
         self.task(async move { skip::fetch(&http, &id, tmdb, season, episode).await }, move |a, r| match r {
             Ok(v) => if let Some(p) = &mut a.st.borrow_mut().playing && p.wanted.video() == video { p.segments = v },
-            Err(e) => eprintln!("cabeceras: {e}"),
+            Err(e) => note!("cabeceras: {e}"),
         });
     }
     fn tick(self: &Rc<Self>, t: f64) {
         let g = self.ui.global::<Playback>();
         let s = self.ui.global::<Str>();
-        let (mut jump, mut go, mut voice) = (None, false, false);
+        let (mut jump, mut go, mut voice, mut ahead) = (None, false, false, false);
         {
             let st = &mut *self.st.borrow_mut();
             let (skip, auto) = (st.settings.skip, st.settings.auto_next);
@@ -362,9 +407,12 @@ impl App {
             };
             if g.get_next_in() != left { g.set_next_in(left) }
             if go { p.finished = true }
+            // Con tiempo para que contesten los addons, pero sin pedirlo si solo se está echando un vistazo.
+            if !p.ahead && !p.stay && p.duration > 60.0 && p.wanted.next().is_some() && (p.duration - t < 240.0 || t > p.duration * 0.85) { p.ahead = true; ahead = true }
             if t > 20.0 && !p.listening && p.spanish.is_none() && p.source.is_some() { p.listening = true; voice = true }
         }
         if let Some(end) = jump { let _ = self.player.seek_to(end); self.say(s.get_skipped()) }
+        if ahead && !go { self.prepare_next() }
         if go { self.play_next() } else if voice { self.listen(false) }
     }
     pub fn stay(&self) {
@@ -461,7 +509,7 @@ impl App {
             match r {
                 Ok(Some(l)) => { a.mark_spanish(&key, l); a.say(format!("{}: {}", t.get_voice_result(), a.lang_name(l)).into()) }
                 Ok(None) => if asked { a.say(t.get_voice_unknown()) },
-                Err(e) => { eprintln!("voz: {e}"); if asked { a.say(e.to_string().into()) } }
+                Err(e) => { note!("voz: {e}"); if asked { a.say(e.to_string().into()) } }
             }
         });
     }
@@ -483,6 +531,7 @@ impl App {
         self.leave_tv(false);
         let next = self.st.borrow().open.as_ref().and_then(|o| o.meta.videos.get(i)).map(|v| v.id.clone());
         if next.is_some_and(|v| self.local_file(&v).is_some()) { self.watch(Some(i), true); self.sync_trakt(false); return }
+        if self.play_ahead() { self.sync_trakt(false); return }
         self.st.borrow_mut().keep_speed = true;
         // Vuelve a la pantalla de fuentes sin apilar otra más.
         let _ = self.player.stop();
@@ -505,7 +554,7 @@ impl App {
         let r = self.store.save_progress(profile, &Progress {
             video: p.wanted.video().into(), meta: m.id.clone(), kind: m.kind.clone(), name: m.name.clone(), poster: m.poster.clone(), position: p.position, duration: p.duration, watched: p.finished,
         });
-        if let Err(e) = r { eprintln!("progreso: {e}") }
+        if let Err(e) = r { note!("progreso: {e}") }
     }
     pub fn close_player(self: &Rc<Self>) {
         self.waiting.take();
@@ -514,6 +563,8 @@ impl App {
         crate::device::float(false, false, (16, 9));
         crate::device::playing(None);
         self.stop_thumbs();
+        self.stuck.stop();
+        self.st.borrow_mut().ahead = None;
         self.fitting.stop();
         self.save_position();
         self.leave_tv(false);

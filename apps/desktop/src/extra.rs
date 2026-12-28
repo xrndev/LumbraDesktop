@@ -58,7 +58,7 @@ impl App {
             match platforms::details(&http, &id, &names, series, &country, language).await {
                 Ok(d) => { if let Ok(b) = serde_json::to_string(&d) { let _ = store.save_cache(&key, &b); } Some(d) }
                 // Lo guardado, aunque sea viejo, es mejor que nada.
-                Err(e) => { eprintln!("ficha: {e}"); saved.and_then(|(b, _)| serde_json::from_str(&b).ok()) }
+                Err(e) => { note!("ficha: {e}"); saved.and_then(|(b, _)| serde_json::from_str(&b).ok()) }
             }
         }, move |a, d: Option<Found>| {
             let Some(d) = d else { return };

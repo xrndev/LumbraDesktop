@@ -127,7 +127,7 @@ impl App {
                         b.next = next.filter(|_| !local || !v.is_empty()).filter(|_| local || !new.is_empty());
                         b.cards.extend(new);
                     }
-                    Err(e) => { eprintln!("explorar: {e}"); b.next = None }
+                    Err(e) => { note!("explorar: {e}"); b.next = None }
                 }
             }
             a.ui.global::<Browse>().set_loading(false);

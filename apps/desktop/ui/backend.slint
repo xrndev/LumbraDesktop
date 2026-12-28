@@ -147,6 +147,47 @@ export global Account {
     callback submit(int, string, string);
 }
 
+// Pasar lo de un equipo a otro. Pasos: 0 enseñar el código, 1 leerlo o escribirlo, 2 elegir qué se copia.
+export global Pair {
+    in-out property <bool> open;
+    in property <int> step;
+    in property <string> code;
+    in property <image> qr;
+    in property <bool> busy;
+    in property <int> addons;
+    in property <int> keys;
+    in property <int> profiles;
+    callback take(string);
+    callback scan();
+    // Verdadero para sustituir todo lo de aquí.
+    callback apply(bool);
+    callback close();
+}
+
+// Guía del primer arranque. Pasos: 0 idioma, 1 servicio debrid, 2 addons.
+export global Welcome {
+    in-out property <bool> open;
+    in-out property <int> step;
+    in property <[string]> languages;
+    in property <int> language;
+    // Activos los que ya tienen clave.
+    in property <[Action]> services;
+    in property <bool> busy;
+    in-out property <string> error;
+    callback choose-language(int);
+    callback key(int, string);
+    callback other();
+    callback done();
+}
+
+// Informe de errores.
+export global Report {
+    in-out property <bool> open;
+    in property <string> text;
+    // Lo manda a otra aplicación del móvil.
+    callback share();
+}
+
 export global Pin {
     in-out property <bool> open;
     in property <string> title;
@@ -411,11 +452,10 @@ export global Str {
     out property <string> set-trakt: @tr("Sincronizar lo visto");
     out property <string> set-trakt-use: @tr("Solo para este perfil.");
     out property <string> set-give: @tr("Pasar a otro dispositivo");
-    out property <string> set-give-help: @tr("Copia perfiles, addons y claves por tu red. Pulsa para ver el código.");
+    out property <string> set-give-help: @tr("Enseña un código para copiar perfiles, addons y claves por tu red");
     out property <string> set-take: @tr("Traer de otro dispositivo");
-    out property <string> set-take-help: @tr("Escribe el código que enseña. Sustituye los datos de este.");
+    out property <string> set-take-help: @tr("Lee o escribe el código que enseña el otro");
     out property <string> give-done: @tr("Copiado en el otro dispositivo");
-    out property <string> take-wait: @tr("Copiando…");
     out property <string> take-bad: @tr("Ese código no es correcto");
     out property <string> take-net: @tr("No se encuentra el otro dispositivo. Usa la misma red y deja el código a la vista.");
     out property <string> set-backup: @tr("Guardar una copia");
@@ -438,6 +478,12 @@ export global Str {
     out property <string> need-debrid: @tr("Esta fuente necesita un servicio debrid. Configúralo en Ajustes.");
     out property <string> not-supported: @tr("Este tipo de enlace no es compatible");
     out property <string> play-error: @tr("No se ha podido reproducir. Prueba otra fuente.");
+    out property <string> source-changed: @tr("La fuente fallaba. Sigues con otra.");
+    out property <string> set-guide: @tr("Repetir la guía de inicio");
+    out property <string> scan-help: @tr("Apunta al código que enseña el otro dispositivo");
+    out property <string> take-done: @tr("Addons y claves añadidos");
+    out property <string> set-report: @tr("Informe de errores");
+    out property <string> set-report-help: @tr("Un resumen para contar qué falla, sin claves ni direcciones");
     out property <string> preparing: @tr("Preparando la reproducción…");
     out property <string> any: @tr("Todos");
     out property <string> yes: @tr("Sí");

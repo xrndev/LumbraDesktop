@@ -92,7 +92,7 @@ impl App {
                 self.task(async move { download::work(&store, &client, || true, |_| {}).await }, |a, r| {
                     a.offline.running.set(false);
                     // Puede haber entrado otra justo al terminar.
-                    match r { Ok(()) => a.next_download(), Err(e) => eprintln!("descargas: {e}") }
+                    match r { Ok(()) => a.next_download(), Err(e) => note!("descargas: {e}") }
                 });
             }
             self.offline.clock.start(TimerMode::Repeated, TICK, || crate::app::with(|a| a.tick_download()));

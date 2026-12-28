@@ -1,0 +1,103 @@
+import { Theme, Icons } from "theme.slint";
+import { Icon, Button, Field, Spinner } from "widgets.slint";
+import { Welcome, Config, Pair, Ui } from "backend.slint";
+
+component Choice inherits Rectangle {
+    in property <string> text; in property <bool> active; in property <bool> focused;
+    callback clicked;
+    accessible-role: button; accessible-label: root.text; accessible-action-default => { root.clicked(); }
+    height: 52px; border-radius: 15px; background: root.active ? Theme.ember.with-alpha(0.2) : ta.has-hover ? Theme.raised : Theme.surface;
+    border-width: root.focused ? 2px : 0px; border-color: Theme.ember;
+    Text { x: 18px; width: parent.width - 56px; text: root.text; color: root.active ? Theme.gold : Theme.text; font-size: 15px; font-weight: 600; overflow: elide; }
+    if root.active: Icon { x: parent.width - 34px; path: Icons.check; width: 18px; tint: Theme.gold; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Tres pasos: idioma, servicio debrid y addons. Con ratón, dedo o mando.
+export component WelcomePage inherits Rectangle {
+    in property <length> top; in property <length> bottom;
+    property <int> step: Welcome.step;
+    property <int> count: root.step == 0 ? Welcome.languages.length : root.step == 1 ? Welcome.services.length : 0;
+    // Foco: primero las opciones, después el botón principal y el segundo.
+    property <int> at; property <int> service: -1;
+    property <bool> second: root.step == 0;
+    property <bool> keyed: Welcome.services[0].active || Welcome.services[1].active || Welcome.services[2].active || Welcome.services[3].active;
+    property <length> wide: min(600px, root.width - 40px);
+    // En un móvil los nombres largos no caben en dos columnas.
+    property <int> across: root.step == 0 && root.wide < 480px ? 1 : 2;
+    property <length> cell: (root.wide - (root.across - 1) * 12px) / root.across;
+    property <length> grid-h: ceil(root.count / root.across) * 62px + 12px;
+    property <bool> ring: !Ui.touch && !field.active;
+    background: Theme.bg;
+    TouchArea {}
+    function choose(i: int) { root.at = i; if (root.step == 0) { Welcome.choose-language(i); } else { root.service = i; Welcome.error = ""; field.text = ""; field.take(); } }
+    function next() { if (root.step == 1 && root.service >= 0 && field.text != "") { Welcome.key(root.service, field.text); } else if (root.step < 2) { Welcome.step += 1; } else { Welcome.done(); } }
+    function previous() { if (root.step > 0) { Welcome.step -= 1; } else { Welcome.done(); } }
+    function show(y: length, h: length) { page.content-y = min(0px, max(page.height - page.content-height, min(page.content-y, page.height - y - h - 20px))); if (y + page.content-y < 0) { page.content-y = -y; } }
+    changed step => { root.service = -1; root.at = root.step == 0 ? 0 : root.count; field.text = ""; page.content-y = 0; nav.focus(); }
+    in property <bool> covered: Pair.open;
+    changed covered => { if (!root.covered) { nav.focus(); } }
+    init => { root.at = Welcome.language; nav.focus(); }
+    nav := FocusScope {
+        width: 0px; height: 0px;
+        key-pressed(e) => {
+            if (e.text == Key.Escape || e.text == Key.Back || e.text == Key.Backspace) { root.previous(); }
+            else if (e.text == Key.LeftArrow) { root.at = max(0, root.at - 1); }
+            else if (e.text == Key.RightArrow) { root.at = min(root.count + (root.second ? 1 : 0), root.at + 1); }
+            else if (e.text == Key.UpArrow) { if (root.at >= root.count && field.visible) { field.take(); } else { root.at = root.at >= root.count ? max(0, root.count - 1) : max(0, root.at - root.across); } }
+            else if (e.text == Key.DownArrow) { root.at = root.at >= root.count ? root.at : min(root.count, root.at + root.across); }
+            else if (e.text == Key.Return) { if (root.at < root.count) { root.choose(root.at); } else if (root.at == root.count) { root.next(); } else { Welcome.other(); } }
+            accept
+        }
+    }
+    page := Flickable {
+        y: root.top; width: 100%; height: parent.height - root.top - root.bottom; content-height: max(self.height, body.height + 40px);
+        body := Rectangle {
+            x: (parent.width - self.width) / 2; y: max(20px, (page.height - self.height) / 2); width: root.wide; height: main.y + 46px + (root.second ? 60px : 8px);
+            HorizontalLayout {
+                x: 0; y: 0; width: 200px; height: 6px; spacing: 8px;
+                for i in 3: Rectangle { border-radius: 3px; background: i <= root.step ? Theme.ember : Theme.raised; animate background { duration: Theme.smooth; } }
+            }
+            title := Text {
+                x: 0; y: 26px; width: 100%; height: self.preferred-height; wrap: word-wrap; color: Theme.text; font-size: 30px; font-weight: 800;
+                text: root.step == 0 ? @tr("Te damos la bienvenida a Lumbra") : root.step == 1 ? @tr("¿Usas un servicio debrid?") : @tr("Añade tus addons");
+            }
+            help := Text {
+                x: 0; y: title.y + title.height + 8px; width: 100%; height: self.preferred-height; wrap: word-wrap; color: Theme.muted; font-size: 15px;
+                text: root.step == 0 ? @tr("Elige tu idioma. El audio y los subtítulos se buscarán también en él; puedes cambiarlo en Ajustes.")
+                    : root.step == 1 ? @tr("Es opcional. Con él las fuentes se abren al momento. Elige el tuyo y pega su clave, que está en la página de tu cuenta.")
+                    : @tr("Los addons dan las fuentes de cada título. Pega su dirección, o hazlo más tarde en Addons.");
+            }
+            for l[i] in Welcome.languages: Choice {
+                visible: root.step == 0; x: mod(i, root.across) * (root.cell + 12px); y: help.y + help.height + 22px + floor(i / root.across) * 62px; width: root.cell;
+                text: l; active: Welcome.language == i; focused: root.at == i && root.ring; clicked => { root.choose(i); }
+            }
+            for s[i] in Welcome.services: Choice {
+                visible: root.step == 1; x: mod(i, root.across) * (root.cell + 12px); y: help.y + help.height + 22px + floor(i / root.across) * 62px; width: root.cell;
+                text: s.name; active: s.active || root.service == i; focused: root.at == i && root.ring; clicked => { root.choose(i); }
+            }
+            field := Field {
+                visible: root.step == 2 || (root.step == 1 && root.service >= 0);
+                x: 0; y: help.y + help.height + 22px + root.grid-h + (root.step == 1 ? 2px : -12px); width: parent.width - (root.step == 2 ? 122px : 0px); secret: root.step == 1;
+                placeholder: root.step == 1 ? @tr("Clave de {}", Welcome.services[max(0, root.service)].name) : @tr("Pega la dirección del manifiesto");
+                changed active => { if (self.active) { root.show(self.y + 20px, 120px); } }
+                accepted(t) => { if (root.step == 1) { root.next(); } else if (t != "") { Config.add-addon(t); self.text = ""; } }
+                leave(d) => { root.at = d ? root.count : max(0, root.count - 1); nav.focus(); }
+            }
+            if root.step == 2: Button { x: parent.width - 112px; y: field.y + 2px; width: 112px; text: Config.busy ? "…" : field.text == "" ? @tr("Pegar") : @tr("Añadir"); clicked => { if (field.text == "") { field.paste(); } else { Config.add-addon(field.text); field.text = ""; } } }
+            if root.step == 1 && Welcome.error != "": Text { x: 4px; y: field.y + 56px; width: parent.width; text: Welcome.error; color: Theme.ember; font-size: 14px; overflow: elide; }
+            for a[i] in Config.addons: Rectangle {
+                visible: root.step == 2 && i < 5; x: 0; y: field.y + 66px + i * 34px; width: parent.width; height: 34px;
+                Icon { x: 4px; path: Icons.check; width: 16px; tint: Theme.gold; }
+                Text { x: 32px; width: parent.width - 40px; text: a.name; color: Theme.text; font-size: 15px; overflow: elide; }
+            }
+            main := Button {
+                x: 0; primary: true; width: 100%; focused: root.at == root.count && root.ring;
+                y: help.y + help.height + 22px + (root.step == 0 ? root.grid-h : root.step == 1 ? root.grid-h + (root.service >= 0 ? 92px : 8px) : 80px + min(5, Config.addons.length) * 34px);
+                text: Welcome.busy ? @tr("Un momento…") : root.step == 2 ? @tr("Empezar") : root.step == 1 && !root.keyed && field.text == "" ? @tr("Ahora no") : @tr("Siguiente");
+                clicked => { root.next(); }
+            }
+            if root.second: Button { x: 0; y: main.y + 58px; width: 100%; focused: root.at == root.count + 1 && root.ring; text: @tr("Ya tengo Lumbra en otro dispositivo"); clicked => { Welcome.other(); } }
+        }
+    }
+}

@@ -74,7 +74,7 @@ fn system_language(locale: &str) -> &'static str {
         _ => "en",
     }
 }
-fn native(language: &str) -> Option<Lang> {
+pub fn native(language: &str) -> Option<Lang> {
     Some(match language { "es" => Lang::Castellano, "es_419" => Lang::Latino, "pt" => Lang::Brazilian, "fr" => Lang::French, "it" => Lang::Italian, "de" => Lang::German, _ => Lang::English })
 }
 
@@ -97,7 +97,7 @@ pub fn cycle<T: PartialEq + Clone>(options: &[T], current: &T, by: i32) -> T {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Key {
     Group, Language, Oled, Platforms, Services, Update, AutoSource, Voice, Skip, SubtitleColor, Backup, Restore, Give, Take, Trakt, TraktId, TraktSecret, Audio, Audio2, Only, MaxResolution, MaxSize, Cam, Cached,
-    Subtitles, SubtitleSize, SubtitleBox, AutoNext, External, Folder, Donate, Debrid(Service), Tmdb, Account, Password, Logout, Delete, Wifi, Clean, Notices,
+    Subtitles, SubtitleSize, SubtitleBox, AutoNext, External, Folder, Donate, Debrid(Service), Tmdb, Account, Password, Logout, Delete, Wifi, Clean, Notices, Guide, Report,
 }
 
 /// Página de donaciones, fijada al compilar.

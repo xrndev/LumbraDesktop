@@ -14,7 +14,7 @@ pub fn pending(dir: &Path) -> Vec<(String, String)> {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| lumbra_core::Error::Storage(e.to_string()))?;
         rt.block_on(news::unseen(&store, &http::client()?))
     };
-    get().unwrap_or_else(|e| { eprintln!("avisos: {e}"); vec![] })
+    get().unwrap_or_else(|e| { note!("avisos: {e}"); vec![] })
 }
 
 #[cfg(windows)]
@@ -38,7 +38,7 @@ pub fn schedule(on: bool) -> bool {
 pub fn show() {
     use tauri_winrt_notification::Toast;
     for (title, detail) in pending(&crate::app::data_dir()) {
-        if let Err(e) = Toast::new(ID).title(&title).text1(&detail).show() { eprintln!("aviso: {e}") }
+        if let Err(e) = Toast::new(ID).title(&title).text1(&detail).show() { note!("aviso: {e}") }
     }
     // Windows recoge el aviso poco después de pedirlo.
     std::thread::sleep(std::time::Duration::from_secs(1));

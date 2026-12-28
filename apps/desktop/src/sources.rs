@@ -52,6 +52,29 @@ pub struct SourceState {
     save: bool,
     /// Ya se ha esperado bastante a los addons lentos.
     rush: bool,
+    /// La que se está usando y sus idiomas.
+    current: Option<(String, Vec<Lang>)>,
+    /// Las que han fallado: no se repiten.
+    tried: HashSet<String>,
+    /// La eligió Lumbra: si falla al prepararla, prueba con otra sin preguntar.
+    alone: bool,
+}
+/// Fuentes seguidas que se prueban antes de rendirse: si fallan tantas, el problema es otro.
+const TRIES: usize = 4;
+/// Para qué se buscan: la pantalla, una temporada que se descarga o el episodio que viene después.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum For { Screen, Season, Ahead }
+/// El episodio siguiente, que se prepara mientras se ve este.
+#[derive(Default)]
+pub struct Ahead { state: SourceState, ready: Option<(String, Found)> }
+
+/// La otra fuente se oye en el mismo idioma. Castellano y latino son distintos.
+fn same_voice(now: &[Lang], other: &[Lang], preferred: &[Lang]) -> bool {
+    match preferred.iter().find(|l| now.contains(l)) {
+        Some(l) => other.contains(l),
+        None if now.is_empty() => other.is_empty() || other.iter().any(|l| preferred.contains(l)),
+        None => now.iter().any(|l| other.contains(l)),
+    }
 }
 
 impl SourceState {
@@ -63,14 +86,22 @@ impl SourceState {
         if let Some(o) = &self.origin { self.shown.retain(|f| f.origin == *o) }
         counts
     }
+    /// Fuente elegida, cuando ya no merece la pena esperar a más addons. Solo contesta una vez.
+    fn decide(&mut self, languages: &[Lang], has_debrid: bool) -> Option<Option<Found>> {
+        if self.pending > 0 && !self.rush { return None }
+        let auto = self.auto.take()?;
+        self.fill(has_debrid);
+        Some(choose(&self.shown, languages, &auto).map(|i| self.shown[i].clone()))
+    }
+    fn uses(&mut self, f: &Found) { self.current = identity(&f.stream).map(|id| (id, f.release.languages.audio.clone())) }
 }
 /// Una temporada que se está preparando para descargar: se busca la fuente de cada episodio, de uno en uno.
 pub struct Batch { profile: i64, meta: Meta, left: VecDeque<usize>, added: u32, missed: u32, group: Option<String>, state: SourceState }
 thread_local!(static EPOCH: std::cell::Cell<u64> = const { std::cell::Cell::new(1) });
-/// La búsqueda en marcha con ese número: la de la pantalla o la de la temporada.
+/// La búsqueda en marcha con ese número: la de la pantalla, la de la temporada o la del episodio siguiente.
 fn search(st: &mut crate::app::State, epoch: u64) -> Option<&mut SourceState> {
     if st.sources.epoch == epoch { return Some(&mut st.sources) }
-    st.batch.as_mut().map(|b| &mut b.state).filter(|s| s.epoch == epoch)
+    st.batch.as_mut().map(|b| &mut b.state).into_iter().chain(st.ahead.as_mut().map(|a| &mut a.state)).find(|s| s.epoch == epoch)
 }
 /// Dirección de un torrent en el primer servicio que lo tenga.
 async fn resolve(client: reqwest::Client, services: Vec<(Service, String)>, torrent: Torrent) -> Result<String, Error> {
@@ -83,6 +114,10 @@ async fn resolve(client: reqwest::Client, services: Vec<(Service, String)>, torr
         }
     }
     Err(last)
+}
+/// Dirección con la que se abre una fuente.
+async fn address(client: reqwest::Client, services: Vec<(Service, String)>, f: &Found, w: &Wanted) -> Option<String> {
+    match &f.stream.url { Some(u) => Some(u.clone()), None => resolve(client, services, torrent(f, w)?).await.ok() }
 }
 fn torrent(f: &Found, wanted: &Wanted) -> Option<Torrent> {
     Some(Torrent { hash: f.stream.info_hash.clone()?, trackers: f.stream.sources.clone(), file_index: f.stream.file_idx, filename: f.stream.behavior_hints.filename.clone(), episode: wanted.episode() })
@@ -110,26 +145,92 @@ impl App {
     }
     pub fn open_sources(self: &Rc<Self>, index: Option<usize>, auto: bool) {
         let Some(wanted) = self.wanted(index) else { return };
-        self.find_sources(wanted, auto, false);
+        self.find_sources(wanted, auto, For::Screen);
         self.show(Page::Sources);
     }
     /// Otras fuentes de lo que se está viendo, sin parar el vídeo. Si ya se buscaron, valen las mismas.
     pub fn other_sources(self: &Rc<Self>) {
         let Some(w) = self.st.borrow().playing.as_ref().map(|p| p.wanted.clone()).filter(|w| !w.meta.id.is_empty()) else { return };
         let known = { let s = &mut self.st.borrow_mut().sources; s.save = false; s.auto = None; s.wanted.video() == w.video() && (s.pending > 0 || !s.shown.is_empty()) };
-        if known { self.show_sources() } else { self.find_sources(w, false, false) }
+        if known { self.show_sources() } else { self.find_sources(w, false, For::Screen) }
     }
     /// Sigue con otra fuente en el mismo segundo.
     pub fn switch_source(self: &Rc<Self>, id: &str) {
         let i = self.st.borrow().sources.shown.iter().position(|f| identity(&f.stream).as_deref() == Some(id));
-        if let Some(i) = i { self.play_source(i, false) }
+        if let Some(i) = i { self.st.borrow_mut().sources.alone = false; self.play_source(i, false) }
     }
-    fn find_sources(self: &Rc<Self>, wanted: Wanted, auto: bool, batch: bool) {
+    /// La fuente en uso no sirve: sigue con otra del mismo idioma, en el mismo segundo. Falso si no queda ninguna.
+    /// `worked`: llevaba un buen rato bien, así que los fallos anteriores ya no cuentan.
+    pub fn next_source(self: &Rc<Self>, worked: bool) -> bool {
+        let next = {
+            let st = &mut *self.st.borrow_mut();
+            let preferred = st.settings.preferences().languages;
+            let s = &mut st.sources;
+            // Un vídeo abierto a mano o descargado no tiene otras.
+            if st.playing.as_ref().is_some_and(|p| p.wanted.video() != s.wanted.video() || p.source_key().is_none()) { return false }
+            let Some((id, now)) = s.current.clone() else { return false };
+            if worked { s.tried.clear() }
+            s.tried.insert(id);
+            if s.tried.len() >= TRIES { return false }
+            let next = s.shown.iter().position(|f| f.cached != Some(false) && identity(&f.stream).is_some_and(|i| !s.tried.contains(&i)) && same_voice(&now, &f.release.languages.audio, &preferred));
+            s.alone = true;
+            next
+        };
+        let Some(i) = next else { return false };
+        self.play_source(i, false);
+        true
+    }
+    /// Busca ya la fuente del episodio siguiente, para no esperar al acabar este.
+    pub fn prepare_next(self: &Rc<Self>) {
+        let w = {
+            let st = self.st.borrow();
+            let Some(p) = &st.playing else { return };
+            let Some(i) = p.wanted.next() else { return };
+            wanted(&p.wanted.meta, Some(i))
+        };
+        if self.local_file(w.video()).is_some() { return }
+        self.st.borrow_mut().ahead = Some(Ahead::default());
+        self.find_sources(w, true, For::Ahead);
+        let epoch = self.st.borrow().ahead.as_ref().map_or(0, |a| a.state.epoch);
+        self.advance_ahead(epoch);
+    }
+    fn advance_ahead(self: &Rc<Self>, epoch: u64) {
+        let services = configured();
+        let (found, w) = {
+            let st = &mut *self.st.borrow_mut();
+            let languages = st.settings.preferences().languages;
+            let Some(a) = st.ahead.as_mut().filter(|a| a.state.epoch == epoch) else { return };
+            let Some(Some(f)) = a.state.decide(&languages, !services.is_empty()) else { return };
+            (f, a.state.wanted.clone())
+        };
+        let client = self.http.clone();
+        self.task(async move { address(client, services, &found, &w).await.map(|u| (u, found)) }, move |a, r| {
+            if let Some(n) = a.st.borrow_mut().ahead.as_mut().filter(|n| n.state.epoch == epoch) { n.ready = r }
+        });
+    }
+    /// Empieza el episodio siguiente si ya estaba preparado.
+    pub fn play_ahead(self: &Rc<Self>) -> bool {
+        let ready = {
+            let st = &mut *self.st.borrow_mut();
+            let Some(Ahead { mut state, ready: Some((url, f)) }) = st.ahead.take() else { return false };
+            let due = st.playing.as_ref().and_then(|p| Some(&p.wanted.meta.videos[p.wanted.next()?].id));
+            if due.is_none_or(|d| d != state.wanted.video()) { return false }
+            state.uses(&f);
+            state.alone = true;
+            st.sources = state;
+            (url, st.sources.wanted.clone(), f)
+        };
+        self.show_sources();
+        self.play(&ready.0, ready.1, Some(ready.2));
+        true
+    }
+    fn find_sources(self: &Rc<Self>, wanted: Wanted, auto: bool, what: For) {
+        let batch = what == For::Season;
         let index = wanted.index;
         let next = self.st.borrow().playing.is_some();
         let group = if batch { self.st.borrow().batch.as_ref().and_then(|b| b.group.clone()) } else { self.st.borrow().playing.as_ref().and_then(|p| p.group.clone()) };
         let (epoch, wanted, addons, plugins) = {
-            let mut st = self.st.borrow_mut();
+            let st = &mut *self.st.borrow_mut();
             let filter = st.settings.preferences();
             let epoch = EPOCH.replace(EPOCH.get() + 1);
             let addons: Vec<_> = st.addons.iter().filter(|a| a.enabled && a.manifest.provides("stream", &wanted.meta.kind, wanted.video())).map(|a| (a.url.clone(), a.manifest.name.clone())).collect();
@@ -137,20 +238,20 @@ impl App {
             let plugins: Vec<_> = st.plugins.iter().filter(|p| p.enabled).flat_map(|p| p.manifest.scrapers.iter()
                 .filter(|s| s.enabled && s.supported_types.iter().any(|t| t == kind || (kind == "tv" && t == "series"))).map(|s| (p.url.clone(), s.clone()))).collect();
             let state = SourceState { epoch, wanted: wanted.clone(), filter, pending: addons.len() + plugins.len(), auto: auto.then_some(Auto { next: next && !batch, group }), ..Default::default() };
-            match &mut st.batch { Some(b) if batch => b.state = state, _ => st.sources = state }
+            match (what, &mut st.batch, &mut st.ahead) { (For::Season, Some(b), _) => b.state = state, (For::Ahead, _, Some(a)) => a.state = state, _ => st.sources = state }
             (epoch, wanted, addons, plugins)
         };
-        if !batch {
+        if what == For::Screen {
             self.ui.global::<Sources>().set_title(wanted.title.as_str().into());
             self.show_sources();
         } else {
-            // De fondo no hay prisa, pero un addon caído no debe parar la temporada.
+            // De fondo no hay prisa, pero un addon caído no debe parar lo demás.
             slint::Timer::single_shot(Duration::from_secs(20), move || crate::app::with(|a| {
                 if let Some(s) = search(&mut a.st.borrow_mut(), epoch) { s.rush = true }
                 a.advance(epoch);
             }));
         }
-        if auto && !batch {
+        if auto && what == For::Screen {
             self.say(self.ui.global::<Str>().get_searching());
             // Un addon lento no debe retrasar lo que ya se puede ver.
             self.rush.start(slint::TimerMode::SingleShot, Duration::from_secs(7), move || crate::app::with(|a| {
@@ -179,7 +280,7 @@ impl App {
             let q = plugin::Query { tmdb_id: id, series: episode.is_some(), season: episode.map(|e| e.0), episode: episode.map(|e| e.1) };
             Ok::<_, Error>((q, sandbox, store, title, plugins))
         }, move |a, r| match r {
-            Err(e) => { eprintln!("plugins: {e}"); for _ in 0..count { a.add_found(epoch, Ok(vec![])) } }
+            Err(e) => { note!("plugins: {e}"); for _ in 0..count { a.add_found(epoch, Ok(vec![])) } }
             Ok((q, sandbox, store, title, plugins)) => for (repo, entry) in plugins {
                 let (q, sandbox, store, title) = (q.clone(), sandbox.clone(), store.clone(), title.clone());
                 a.task(async move {
@@ -221,7 +322,7 @@ impl App {
                         if seen.insert(id) { hashes.extend(f.stream.info_hash.as_ref().map(|h| h.to_lowercase())); s.all.push(f) }
                     }
                 }
-                Err(e) => eprintln!("fuentes: {e}"),
+                Err(e) => note!("fuentes: {e}"),
             }
             (st.learned, st.marked) = (learned, marked);
         }
@@ -248,10 +349,10 @@ impl App {
         }
         self.advance(epoch);
     }
-    /// Han llegado fuentes: a la pantalla, o a la temporada que se prepara.
+    /// Han llegado fuentes: a la pantalla, a la temporada o al episodio que se prepara.
     fn advance(self: &Rc<Self>, epoch: u64) {
-        let here = self.st.borrow().sources.epoch == epoch;
-        if here { self.show_sources() } else { self.advance_season(epoch) }
+        let (here, ahead) = { let st = self.st.borrow(); (st.sources.epoch == epoch, st.ahead.as_ref().is_some_and(|a| a.state.epoch == epoch)) };
+        if here { self.show_sources() } else if ahead { self.advance_ahead(epoch) } else { self.advance_season(epoch) }
     }
 
     // ---- Temporada entera ----
@@ -276,7 +377,7 @@ impl App {
             if b.profile != profile { st.batch = None; return }
             b.left.pop_front().map(|i| wanted(&b.meta, Some(i)))
         };
-        if let Some(w) = next { self.find_sources(w, true, true); let epoch = self.st.borrow().batch.as_ref().map_or(0, |b| b.state.epoch); self.advance_season(epoch); return }
+        if let Some(w) = next { self.find_sources(w, true, For::Season); let epoch = self.st.borrow().batch.as_ref().map_or(0, |b| b.state.epoch); self.advance_season(epoch); return }
         let Some(b) = self.st.borrow_mut().batch.take() else { return };
         let t = self.ui.global::<Str>();
         self.say(if b.missed == 0 { format!("{}: {}", t.get_season_added(), b.added) } else { format!("{}: {}. {}: {}", t.get_season_added(), b.added, t.get_season_missed(), b.missed) }.into());
@@ -287,19 +388,14 @@ impl App {
             let mut st = self.st.borrow_mut();
             let languages = st.settings.preferences().languages;
             let Some(b) = st.batch.as_mut().filter(|b| b.state.epoch == epoch) else { return };
-            let s = &mut b.state;
-            if s.pending > 0 && !s.rush { return }
-            // Sin `auto` ya se eligió.
-            let Some(auto) = s.auto.take() else { return };
-            s.fill(!services.is_empty());
-            (choose(&s.shown, &languages, &auto).map(|i| s.shown[i].clone()), s.wanted.clone())
+            let Some(found) = b.state.decide(&languages, !services.is_empty()) else { return };
+            (found, b.state.wanted.clone())
         };
         let client = self.http.clone();
         let w = wanted.clone();
         self.task(async move {
             let f = found?;
-            let url = match &f.stream.url { Some(u) => u.clone(), None => resolve(client, services, torrent(&f, &w)?).await.ok()? };
-            Some((url, f))
+            Some((address(client, services, &f, &w).await?, f))
         }, move |a, r| {
             let same = { let st = a.st.borrow(); st.batch.as_ref().is_some_and(|b| b.state.epoch == epoch && b.profile == st.profile) };
             if !same { a.st.borrow_mut().batch = None; return }
@@ -339,6 +435,7 @@ impl App {
                 start = choose(&s.shown, &preferred, auto);
                 unsure = start.is_none() && s.pending == 0;
                 if start.is_some() || unsure { s.auto = None }
+                s.alone = start.is_some();
                 unsure &= !s.shown.is_empty();
             }
         }
@@ -347,7 +444,7 @@ impl App {
         if let Some(i) = start && self.page() == Page::Sources { self.play_source(i, false) }
     }
     /// El usuario quiere elegir: no se reproduce nada por su cuenta.
-    pub fn hold_sources(&self) { self.st.borrow_mut().sources.auto = None; }
+    pub fn hold_sources(&self) { let s = &mut self.st.borrow_mut().sources; s.auto = None; s.alone = false; }
 
     pub fn cycle_language(self: &Rc<Self>) {
         {
@@ -389,6 +486,7 @@ impl App {
     pub fn play_source(self: &Rc<Self>, i: usize, save: bool) {
         let save = save || self.st.borrow().sources.save;
         let (epoch, found, wanted) = { let s = &self.st.borrow().sources; let Some(f) = s.shown.get(i) else { return }; (s.epoch, f.clone(), s.wanted.clone()) };
+        if !save { self.st.borrow_mut().sources.uses(&found) }
         let t = self.ui.global::<Str>();
         if let Some(url) = &found.stream.url { let url = url.clone(); self.use_source(&url, wanted, found, save); return }
         let Some(torrent) = torrent(&found, &wanted) else { self.say(t.get_not_supported()); return };
@@ -401,6 +499,10 @@ impl App {
             // El usuario puede haberse ido a otra parte mientras tanto.
             if a.st.borrow().sources.epoch != epoch || a.page() != from { return }
             let t = a.ui.global::<Str>();
+            let alone = !save && a.st.borrow().sources.alone;
+            // Con la clave mal fallarían todas.
+            if let Err(e) = &r && alone && !matches!(e, Error::Unauthorized) { note!("preparar la fuente: {e}"); if a.next_source(false) { return } }
+            let bad = r.is_err();
             match r {
                 Ok(url) => a.use_source(&url, wanted, found, save),
                 Err(Error::NotCached) => a.say(t.get_not_cached()),
@@ -408,12 +510,16 @@ impl App {
                 Err(Error::Unauthorized) => a.say(t.get_key_bad()),
                 Err(e) => a.say(e.to_string().into()),
             }
+            // El vídeo ya estaba parado: no queda nada que ver aquí.
+            if bad && alone && from == Page::Player { a.back() }
         });
     }
     fn use_source(self: &Rc<Self>, url: &str, wanted: Wanted, found: Found, save: bool) {
         if !save {
             { let st = &mut *self.st.borrow_mut(); st.resume_at = st.playing.as_ref().filter(|p| p.wanted.video() == wanted.video()).map(|p| p.position()) }
             self.play(url, wanted, Some(found));
+            let changed = { let s = &self.st.borrow().sources; s.alone && !s.tried.is_empty() };
+            if changed { self.say(self.ui.global::<Str>().get_source_changed()) }
             return;
         }
         self.save_offline(url, wanted, &found, false);
@@ -497,6 +603,18 @@ fn row(f: &Found, preferred: &[Lang], debrid: String) -> Source {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn replacements_keep_the_language() {
+        use Lang::*;
+        let wanted = [Castellano, English];
+        assert!(same_voice(&[Castellano, Latino], &[Castellano], &wanted));
+        assert!(!same_voice(&[Castellano], &[Latino], &wanted));
+        assert!(!same_voice(&[Castellano], &[EspanolSinConfirmar], &wanted));
+        // Si se estaba viendo en inglés, se sigue en inglés.
+        assert!(!same_voice(&[English], &[Castellano], &wanted));
+        assert!(!same_voice(&[Latino], &[Castellano], &wanted));
+        assert!(same_voice(&[], &[], &wanted) && same_voice(&[], &[Castellano], &wanted) && !same_voice(&[], &[Latino], &wanted));
+    }
     #[test]
     fn automatic_choice() {
         let f = |name: &str, label: &str, group: &str| Found::new("A", serde_json::from_value(serde_json::json!({ "name": label, "title": name, "url": "https://x/y", "behaviorHints": { "bingeGroup": group } })).unwrap(), "");

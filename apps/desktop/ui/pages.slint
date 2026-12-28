@@ -2,7 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Button, RoundButton, Chip, Badge, Field, Spinner } from "widgets.slint";
 import { Rails } from "rails.slint";
-import { Page, Poster, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, CardMenu, Source, SettingRow, Downloads } from "backend.slint";
+import { Page, Poster, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, CardMenu, Source, SettingRow, Downloads, Pair, Report, Welcome } from "backend.slint";
 
 // Base de cada pantalla: recupera el foco del teclado al volver del menú lateral.
 component Screen inherits Rectangle {
@@ -13,7 +13,7 @@ component Screen inherits Rectangle {
     background: Theme.bg;
     callback entered();
     // Al cerrar el panel de listas el foco vuelve a la pantalla.
-    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || Account.open || CardMenu.open;
+    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || Account.open || CardMenu.open || Pair.open || Report.open || Welcome.open;
     changed covered => { if (!self.covered && !Ui.nav) { scope.focus(); } }
     changed nav => { if (!self.nav) { if (root.grab-on-open) { scope.focus(); } else { root.entered(); } } }
     init => { if (!Ui.nav && root.grab-on-open) { scope.focus(); } }

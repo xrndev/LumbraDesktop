@@ -47,6 +47,11 @@ fn decode(text: &str) -> Option<(String, u8, u8)> {
     Some((clean, (n >> 52) as u8, (n >> 44) as u8))
 }
 
+/// Texto del código QR.
+pub fn to_qr(code: &str) -> String { format!("LUMBRA:{}", code.replace('-', "")) }
+/// Nada si es un código de otra cosa.
+pub fn from_qr(text: &str) -> Option<String> { decode(text.strip_prefix("LUMBRA:")?).map(|d| d.0) }
+
 fn key(code: &str, salt: &[u8]) -> Result<LessSafeKey> {
     let mut k = [0; 32];
     pbkdf2::derive(pbkdf2::PBKDF2_HMAC_SHA256, NonZeroU32::new(600_000).unwrap_or(NonZeroU32::MIN), salt, code.as_bytes(), &mut k);
@@ -132,6 +137,8 @@ mod tests {
         assert_eq!(code.len(), 14);
         let (plain, c, d) = decode(&code.to_lowercase().replace('-', " ").replace('0', "o").replace('1', "l")).unwrap();
         assert_eq!((plain, c, d), (code.replace('-', ""), 1, 37));
+        assert_eq!(from_qr(&to_qr(&code)), Some(code.replace('-', "")));
+        assert!(from_qr("https://example.org").is_none() && from_qr("LUMBRA:ABC").is_none());
         assert!(decode("ABC").is_none() && decode("ABCD-EFGH-JKM*").is_none() && decode("ABCD-EFGH-JKMU").is_none());
     }
     #[tokio::test]

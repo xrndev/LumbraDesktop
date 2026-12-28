@@ -1,4 +1,6 @@
 //! La aplicación completa: pantallas y estado. El escritorio y Android solo aportan el arranque.
+#[macro_use]
+pub mod report;
 mod account;
 mod app;
 mod browse;
@@ -11,9 +13,11 @@ mod cloud;
 pub mod device;
 #[cfg(feature = "guion")]
 mod guion;
+mod guide;
 mod images;
 pub mod notices;
 mod offline;
+mod pairing;
 mod playback;
 mod settings;
 mod shelf;
@@ -30,6 +34,7 @@ use std::rc::Rc;
 
 /// Abre la aplicación y no vuelve hasta que se cierra. `target`: vídeo o enlace que abrir al empezar.
 pub fn run(target: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
+    report::catch_crashes();
     // En Android ya lo elige su arranque.
     #[cfg(not(target_os = "android"))]
     slint::BackendSelector::new().require_opengl().select()?;
@@ -56,8 +61,8 @@ pub fn run(target: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
                     }));
                     match made {
                         Some(Ok(r)) => { *renderer.borrow_mut() = Some(r); app.video_ready.set(true) }
-                        Some(Err(e)) => eprintln!("sin vídeo: {e}"),
-                        None => eprintln!("sin contexto para el vídeo"),
+                        Some(Err(e)) => note!("sin vídeo: {e}"),
+                        None => note!("sin contexto para el vídeo"),
                     }
                     app.eye.setup(get_proc_address);
                     // Fuera del dibujo: abrir el vídeo cambia la interfaz.
@@ -120,5 +125,5 @@ pub fn download_queue(dir: &std::path::Path, wifi: impl Fn() -> bool, tell: impl
             Report::Failed { title } => tell(title, "", -2),
         }))
     };
-    if let Err(e) = work() { eprintln!("descargas: {e}") }
+    if let Err(e) = work() { note!("descargas: {e}") }
 }

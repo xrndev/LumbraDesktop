@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Chip, Field, Button, Spinner } from "widgets.slint";
-import { Browse, Services, Pin, Account, Config, Cast, Ui, CardMenu } from "backend.slint";
+import { Browse, Services, Pin, Account, Config, Cast, Ui, CardMenu, Pair, Report } from "backend.slint";
 
 // Fondo oscuro con una tarjeta centrada. Pulsar fuera cierra.
 component Sheet inherits Rectangle {
@@ -11,6 +11,7 @@ component Sheet inherits Rectangle {
     out property <length> in-w: card.width; out property <length> in-h: card.height;
     callback close();
     callback key(string);
+    public function grab() { scope.focus(); }
     // Falso si dentro hay un campo de texto, que toma él el teclado.
     in property <bool> takes-keys: true;
     background: #000000b0;
@@ -219,5 +220,72 @@ export component CardPanel inherits Sheet {
         Icon { x: 16px; width: 18px; path: a.id == "open" ? Icons.play : a.id == "seen" ? Icons.check : a.active ? Icons.close : Icons.plus; tint: Theme.gold; }
         Text { x: 50px; width: parent.width - 64px; text: a.name; color: Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
         at := TouchArea { mouse-cursor: pointer; clicked => { CardMenu.pick(a.id); } }
+    }
+}
+
+// Pasar lo de un equipo a otro. Pasos: 0 enseñar el código, 1 leerlo o escribirlo, 2 elegir qué se copia.
+export component PairPanel inherits Sheet {
+    property <int> pick;
+    title: Pair.step == 0 ? @tr("Pasar a otro dispositivo") : @tr("Traer de otro dispositivo");
+    card-w: Pair.step == 0 ? 440px : 480px;
+    card-h: Pair.step == 0 ? 540px : Pair.step == 1 ? (Ui.mobile ? 334px : 262px) : 330px;
+    takes-keys: Pair.step != 1;
+    close => { Pair.close(); }
+    key(t) => {
+        if (Pair.step == 2) {
+            if (t == Key.UpArrow || t == Key.DownArrow) { root.pick = 1 - root.pick; }
+            if (t == Key.Return) { Pair.apply(root.pick == 1); }
+        }
+    }
+    property <int> step: Pair.step;
+    changed step => { if (root.step == 1) { if (!Ui.mobile) { field.take(); } } else { root.pick = 0; root.grab(); } }
+    init => { if (root.step == 1 && !Ui.mobile) { field.take(); } }
+    property <length> side: min(300px, root.in-w - 60px, root.in-h - 215px);
+    if root.step == 0: Rectangle {
+        y: 70px; width: root.side; height: root.side; border-radius: 18px; background: white; clip: true;
+        Image { width: 100%; height: 100%; source: Pair.qr; image-rendering: pixelated; }
+    }
+    if root.step == 0: Text { y: 84px + root.side; text: Pair.code; color: Theme.gold; font-size: 25px; font-weight: 800; letter-spacing: 1px; }
+    if root.step == 0: Text {
+        x: 28px; y: 126px + root.side; width: root.in-w - 56px; height: root.in-h - self.y - 16px; wrap: word-wrap; overflow: elide; horizontal-alignment: center; color: Theme.muted; font-size: 14px;
+        text: @tr("En el otro, abre Lumbra, entra en Ajustes y pulsa «Traer de otro dispositivo». Escanea este código o escríbelo. Los dos tienen que estar en la misma red.");
+    }
+    if root.step == 1: Text { x: 28px; y: 64px; width: root.in-w - 56px; height: 62px; wrap: word-wrap; overflow: elide; color: Theme.muted; font-size: 14px; text: @tr("En el que ya usas, entra en Ajustes y pulsa «Pasar a otro dispositivo». Los dos tienen que estar en la misma red."); }
+    if root.step == 1 && Ui.mobile: Button { x: 24px; y: 132px; width: root.in-w - 48px; height: 52px; primary: true; text: @tr("Escanear con la cámara"); clicked => { Pair.scan(); } }
+    field := Field {
+        visible: root.step == 1; x: 24px; y: Ui.mobile ? 200px : 132px; width: root.in-w - 48px; placeholder: Ui.mobile ? @tr("O escribe el código") : @tr("Escribe el código");
+        accepted(t) => { Pair.take(t); }
+        leave(d) => { if (!d) { root.close(); } }
+    }
+    if root.step == 1: Button { x: 24px; y: field.y + 62px; width: root.in-w - 48px; primary: !Ui.mobile; text: Pair.busy ? @tr("Un momento…") : @tr("Aceptar"); clicked => { Pair.take(field.text); } }
+    if root.step == 2: Text { x: 28px; y: 66px; width: root.in-w - 56px; height: 44px; wrap: word-wrap; color: Theme.text; font-size: 15px; text: @tr("Addons y plugins: {}. Claves: {}. Perfiles: {}.", Pair.addons, Pair.keys, Pair.profiles); }
+    if root.step == 2: Button { x: 24px; y: 116px; width: root.in-w - 48px; primary: true; focused: root.pick == 0; text: @tr("Añadir solo addons y claves"); clicked => { Pair.apply(false); } }
+    if root.step == 2: Button { x: 24px; y: 174px; width: root.in-w - 48px; focused: root.pick == 1; text: @tr("Copiarlo todo"); clicked => { Pair.apply(true); } }
+    if root.step == 2: Text { x: 28px; y: 234px; width: root.in-w - 56px; height: 70px; wrap: word-wrap; overflow: elide; color: Theme.muted; font-size: 14px; text: @tr("Copiarlo todo sustituye los perfiles, la biblioteca y el historial de este dispositivo."); }
+}
+
+export component ReportPanel inherits Sheet {
+    title: @tr("Informe de errores");
+    card-w: 720px; card-h: 620px;
+    close => { Report.open = false; }
+    function copy() { all.select-all(); all.copy(); all.clear-selection(); root.copied = true; root.grab(); }
+    property <bool> copied;
+    key(t) => {
+        if (t == Key.Return) { root.copy(); }
+        if (t == Key.UpArrow) { page.content-y = min(0px, page.content-y + 60px); }
+        if (t == Key.DownArrow) { page.content-y = max(min(0px, page.height - page.content-height), page.content-y - 60px); }
+    }
+    Text { x: 28px; y: 60px; width: root.in-w - 56px; height: 40px; wrap: word-wrap; overflow: elide; color: Theme.muted; font-size: 14px; text: @tr("Léelo antes de enviarlo: no lleva claves, direcciones ni lo que ves."); }
+    Rectangle {
+        x: 20px; y: 106px; width: root.in-w - 40px; height: root.in-h - 184px; border-radius: 14px; background: #0f0d11; clip: true;
+        page := Flickable {
+            x: 14px; y: 10px; width: parent.width - 28px; height: parent.height - 20px; content-height: all.preferred-height;
+            all := TextInput { width: 100%; height: self.preferred-height; read-only: true; single-line: false; wrap: word-wrap; text: Report.text; color: #d8d0c9; font-size: 13px; }
+        }
+    }
+    HorizontalLayout {
+        x: 20px; y: root.in-h - 62px; width: root.in-w - 40px; height: 46px; spacing: 10px;
+        Button { primary: true; focused: !Ui.touch; horizontal-stretch: 1; text: root.copied ? @tr("Copiado") : @tr("Copiar"); clicked => { root.copy(); } }
+        if Ui.mobile: Button { horizontal-stretch: 1; text: @tr("Compartir"); clicked => { Report.share(); } }
     }
 }

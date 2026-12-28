@@ -53,6 +53,7 @@ pub struct State {
     /// Lo que se abra a continuación es el episodio siguiente.
     /// Instalador ya descargado, para cuando se cierre.
     pub update_file: Option<PathBuf>,
+    pub ahead: Option<crate::sources::Ahead>,
     pub batch: Option<crate::sources::Batch>,
     pub keep_speed: bool,
     /// Segundo en el que seguir al cambiar de fuente.
@@ -76,6 +77,8 @@ pub struct State {
     held: Option<(Page, Card)>,
     /// Código que se enseña mientras se espera al otro equipo; al soltar el canal deja de ofrecerse.
     pub giving: Option<(String, tokio::sync::oneshot::Sender<()>)>,
+    /// Lo que ha llegado de otro equipo, hasta elegir qué se copia.
+    pub arrived: Option<serde_json::Value>,
     pub trakt_code: Option<String>, pub trakt_busy: bool,
     pub update: Option<update::Release>,
     pub voice_progress: Option<u8>,
@@ -90,7 +93,7 @@ pub struct App {
     pub http: reqwest::Client, pub sandbox: reqwest::Client, pub addon: addon::Client,
     images: Arc<Images>, runtime: tokio::runtime::Handle,
     pub st: RefCell<State>,
-    toast: Timer, hide: Timer, typing: Timer, hero: Timer, pub rush: Timer, pub fitting: Timer,
+    toast: Timer, hide: Timer, typing: Timer, hero: Timer, pub rush: Timer, pub fitting: Timer, pub stuck: Timer,
     pub eye: crate::fit::Eye,
     /// Pantallas para el dedo: primera fila a la vista, cuántas y cuántas carátulas por fila.
     views: RefCell<std::collections::HashMap<i32, (i32, i32, i32)>>,
@@ -139,11 +142,11 @@ impl App {
             st: RefCell::new(State {
                 profile, settings: Settings::default(), addons: store.addons()?, plugins: store.setting(1, "plugins")?.unwrap_or_default(),
                 home: Shelf::default(), search: Shelf::default(), library: Shelf::default(), browse: Shelf::default(), browsing: Browsing::default(), home_slots: vec![], home_order: vec![], stack: vec![], keys: vec![],
-                search_epoch: 0, home_epoch: 0, detail_epoch: 0, open: None, trail: vec![], keep_speed: false, resume_at: None, batch: None, update_file: None, sources: SourceState::default(), playing: None,
+                search_epoch: 0, home_epoch: 0, detail_epoch: 0, open: None, trail: vec![], keep_speed: false, resume_at: None, ahead: None, batch: None, update_file: None, sources: SourceState::default(), playing: None,
                 learned: store.setting(1, "learned-spanish")?.unwrap_or_default(), marked: store.setting(1, "marked-spanish")?.unwrap_or_default(),
-                kids: false, locked: profiles.len() > 1 || profiles.iter().any(|p| p.locked), ask: None, confirm: None, choosing: None, held: None, giving: None, trakt_code: None, trakt_busy: false, update: None, voice_progress: None,
+                kids: false, locked: profiles.len() > 1 || profiles.iter().any(|p| p.locked), ask: None, confirm: None, choosing: None, held: None, giving: None, arrived: None, trakt_code: None, trakt_busy: false, update: None, voice_progress: None,
             }),
-            store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fitting: Timer::default(), eye: Default::default(), views: Default::default(), fullscreen: Cell::new(false), before_float: Cell::default(), offline: Default::default(), cloud: Default::default(), thumbs: Default::default(), tv: Default::default(), video_ready: Cell::new(false), waiting: RefCell::default(),
+            store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fitting: Timer::default(), stuck: Timer::default(), eye: Default::default(), views: Default::default(), fullscreen: Cell::new(false), before_float: Cell::default(), offline: Default::default(), cloud: Default::default(), thumbs: Default::default(), tv: Default::default(), video_ready: Cell::new(false), waiting: RefCell::default(),
         });
         APP.set(Some(app.clone()));
         {
@@ -158,6 +161,7 @@ impl App {
         app.load_profile();
         // Con varios perfiles se pregunta quién está viendo.
         if app.st.borrow().locked { app.go(Page::Profiles) }
+        app.first_guide();
         app.first_run();
         if !app.st.borrow().locked { app.sync_trakt(true) }
         app.check_update(false);
@@ -222,6 +226,15 @@ impl App {
         on!(Services.on_done() |a| a.ui.global::<Services>().set_open(false));
         on!(Account.on_show() |a| a.show_account());
         on!(Account.on_submit(s, x, y) |a, s, x, y| a.submit_account(s, &x, &y));
+        on!(Pair.on_take(c) |a, c| a.take_copy(c.into()));
+        on!(Pair.on_apply(all) |a, all| a.apply_copy(all));
+        on!(Pair.on_close() |a| a.close_pair());
+        on!(Pair.on_scan() |a| crate::device::scan(&a.ui.global::<Str>().get_scan_help()));
+        on!(Report.on_share() |a| crate::device::share(&a.ui.global::<Report>().get_text()));
+        on!(Welcome.on_choose_language(i) |a, i| a.guide_language(i as usize));
+        on!(Welcome.on_key(i, t) |a, i, t| a.guide_key(i as usize, &t));
+        on!(Welcome.on_other() |a| a.open_take());
+        on!(Welcome.on_done() |a| a.end_guide());
         on!(Pin.on_done(t) |a, t| a.answer_pin(&t));
         on!(Details.on_play() |a| { let auto = a.st.borrow().settings.auto_source; a.play_default(auto) });
         on!(Details.on_action(id) |a, id| a.detail_action(&id));
@@ -243,8 +256,8 @@ impl App {
         on!(Sources.on_toggle_cached() |a| a.toggle_cached());
         on!(Sources.on_cycle_origin() |a| a.cycle_origin());
         on!(Playback.on_toggle() |a| if a.casting() { a.tv_toggle() } else { let _ = a.player.command(&["cycle", "pause"]); });
-        on!(Playback.on_seek_by(s) |a, s| if a.casting() { a.tv_seek(Some(s.into()), 0.0) } else { let _ = a.player.seek_by(s.into()); });
-        on!(Playback.on_seek_to(s) |a, s| if a.casting() { a.tv_seek(None, s.into()) } else { let _ = a.player.seek_to(s.into()); });
+        on!(Playback.on_seek_by(s) |a, s| if a.casting() { a.tv_seek(Some(s.into()), 0.0) } else { a.sought_by(s.into()); let _ = a.player.seek_by(s.into()); });
+        on!(Playback.on_seek_to(s) |a, s| if a.casting() { a.tv_seek(None, s.into()) } else { a.sought(s.into()); let _ = a.player.seek_to(s.into()); });
         on!(Playback.on_set_volume(v) |a, v| a.set_volume(v));
         on!(Playback.on_pick_audio(id) |a, id| a.pick_audio(&id));
         on!(Playback.on_pick_subtitle(id) |a, id| a.choose_by_hand(&id));
@@ -356,7 +369,7 @@ impl App {
         });
         self.load_home();
     }
-    fn reload_addons(&self) { if let Ok(v) = self.store.addons() { self.st.borrow_mut().addons = v } }
+    pub fn reload_addons(&self) { if let Ok(v) = self.store.addons() { self.st.borrow_mut().addons = v } }
 
     fn catalog_title(&self, c: &AddonCatalog, addon: &str) -> String {
         let s = self.ui.global::<Str>();
@@ -433,7 +446,7 @@ impl App {
                 if a.st.borrow().home_epoch != epoch { return }
                 match r {
                     Ok(m) => { a.fill_home(slot, &m, &f); a.publish_home() }
-                    Err(e) => { eprintln!("catálogo: {e}"); if a.st.borrow().home.rows.is_empty() { a.say(a.ui.global::<Str>().get_offline()) } }
+                    Err(e) => { note!("catálogo: {e}"); if a.st.borrow().home.rows.is_empty() { a.say(a.ui.global::<Str>().get_offline()) } }
                 }
                 a.ui.global::<Catalog>().set_loading(false);
             });
@@ -454,7 +467,7 @@ impl App {
                 if a.st.borrow().home_epoch != epoch { return }
                 match r {
                     Ok(v) => { for (slot, m, f) in &v { a.fill_home(*slot, m, f) } a.publish_home() }
-                    Err(e) => eprintln!("plataforma: {e}"),
+                    Err(e) => note!("plataforma: {e}"),
                 }
                 a.ui.global::<Catalog>().set_loading(false);
             });
@@ -472,7 +485,7 @@ impl App {
             Ok::<_, Error>(m)
         }, move |a, r| {
             if a.st.borrow().home_epoch != epoch { return }
-            match r { Ok(m) => { a.fill_home(slot, &m, &f); a.publish_home() } Err(e) => eprintln!("infantil: {e}") }
+            match r { Ok(m) => { a.fill_home(slot, &m, &f); a.publish_home() } Err(e) => note!("infantil: {e}") }
             a.ui.global::<Catalog>().set_loading(false);
         });
     }
@@ -490,7 +503,7 @@ impl App {
             Ok::<_, Error>((v, f))
         }, move |a, r| {
             if a.st.borrow().home_epoch != epoch { return }
-            match r { Ok((v, f)) => { a.fill_news(slot, profile, &followed, &v, &f.title); a.publish_home() } Err(e) => eprintln!("novedades: {e}") }
+            match r { Ok((v, f)) => { a.fill_news(slot, profile, &followed, &v, &f.title); a.publish_home() } Err(e) => note!("novedades: {e}") }
         });
     }
     fn fill_news(&self, slot: usize, profile: i64, followed: &[LibraryItem], aired: &[Aired], title: &str) {
@@ -885,7 +898,7 @@ impl App {
             .chain(st.plugins.iter().map(|p| AddonRow { name: p.manifest.name.as_str().into(), detail: p.manifest.scrapers.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ").into(), enabled: p.enabled, plugin: true }));
         self.ui.global::<Config>().set_addons(model(rows.collect()));
     }
-    fn save_plugins(&self) { let _ = self.store.set_setting(1, "plugins", &self.st.borrow().plugins); }
+    pub fn save_plugins(&self) { let _ = self.store.set_setting(1, "plugins", &self.st.borrow().plugins); }
     fn add_addon(self: &Rc<Self>, url: &str) {
         let c = self.ui.global::<Config>();
         let s = self.ui.global::<Str>();
@@ -981,7 +994,7 @@ impl App {
         self.ui.global::<Playback>().set_volume(s.volume);
         for (k, v) in [("volume", s.volume.to_string()), ("sub-scale", format!("{:.2}", s.subtitle_scale as f32 / 100.0)),
             ("sub-color", s.subtitle_color.clone()), ("sub-border-style", if s.subtitle_box { "opaque-box" } else { "outline-and-shadow" }.into()), ("sub-back-color", if s.subtitle_box { "#B0000000" } else { "#00000000" }.into())] {
-            if let Err(e) = self.player.set(k, &v) { eprintln!("{k}: {e}") }
+            if let Err(e) = self.player.set(k, &v) { note!("{k}: {e}") }
         }
     }
     pub fn lang_name(&self, l: Lang) -> SharedString {
@@ -1028,6 +1041,8 @@ impl App {
         add(Key::Folder, t.get_set_folder(), self.download_folder().into(), no(), 3);
         if cfg!(target_os = "android") { add(Key::Wifi, t.get_set_wifi(), no(), yes(self.device_flag(crate::offline::WIFI)), 0) }
         add(Key::Clean, t.get_set_clean(), t.get_set_clean_help(), yes(self.device_flag(crate::offline::CLEAN)), 0);
+        add(Key::Guide, t.get_set_guide(), no(), no(), 3);
+        add(Key::Report, t.get_set_report(), t.get_set_report_help(), no(), 3);
         if settings::DONATE.is_some() { add(Key::Donate, t.get_donate(), t.get_donate_help(), no(), 3) }
         if crate::cloud::server().is_some() {
             add(Key::Group, t.get_group_account(), no(), no(), 2);
@@ -1065,9 +1080,8 @@ impl App {
         add(Key::TraktSecret, t.get_set_trakt_secret(), no(), state("trakt-secret"), 1);
         add(Key::Trakt, t.get_set_trakt(), t.get_set_trakt_use(), ask(Key::Trakt, code.map_or(if settings::secret(&crate::account::token_name(profile)).is_some() { t.get_connected() } else { t.get_connect() }, Into::into)), 3);
         add(Key::Group, t.get_group_backup(), no(), no(), 2);
-        let giving = self.st.borrow().giving.as_ref().map_or(no(), |g| g.0.as_str().into());
-        add(Key::Give, t.get_set_give(), t.get_set_give_help(), giving, 3);
-        add(Key::Take, t.get_set_take(), t.get_set_take_help(), no(), 1);
+        add(Key::Give, t.get_set_give(), t.get_set_give_help(), no(), 3);
+        add(Key::Take, t.get_set_take(), t.get_set_take_help(), no(), 3);
         add(Key::Backup, t.get_set_backup(), t.get_set_backup_help(), no(), 3);
         add(Key::Restore, t.get_set_restore(), t.get_set_restore_help(), ask(Key::Restore, no()), 3);
         self.st.borrow_mut().keys = keys;
@@ -1172,7 +1186,7 @@ impl App {
     }
     fn change_setting(self: &Rc<Self>, i: usize, by: i32) {
         let Some(key) = self.st.borrow().keys.get(i).copied() else { return };
-        if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Give | Key::Trakt | Key::Account | Key::Password | Key::Logout | Key::Delete | Key::Wifi | Key::Clean | Key::Notices) { self.action(key); return }
+        if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Give | Key::Take | Key::Guide | Key::Report | Key::Trakt | Key::Account | Key::Password | Key::Logout | Key::Delete | Key::Wifi | Key::Clean | Key::Notices) { self.action(key); return }
         self.st.borrow_mut().confirm = None;
         if !turn(key, &mut self.st.borrow_mut().settings, by) { return }
         self.save_settings();
@@ -1183,7 +1197,6 @@ impl App {
         let Some(key) = self.st.borrow().keys.get(i).copied() else { return };
         let text = text.to_string();
         match key {
-            Key::Take => if !text.is_empty() { self.take_copy(text) },
             Key::External => { self.st.borrow_mut().settings.external_player = text.trim_matches('"').into(); self.save_settings(); self.show_settings() }
             Key::TraktId | Key::TraktSecret => {
                 if !self.save_secret(if key == Key::TraktId { "trakt-id" } else { "trakt-secret" }, &text) { self.say(self.ui.global::<Str>().get_key_unsaved()) }

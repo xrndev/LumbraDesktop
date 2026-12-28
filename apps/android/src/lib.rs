@@ -1,7 +1,7 @@
 //! Arranque de Lumbra en Android. Todo lo demás es la misma aplicación que en el escritorio.
 #![cfg(target_os = "android")]
 use slint::android::{AndroidApp, android_activity::WindowManagerFlags};
-use jni::objects::{JClass, JObject, JObjectArray, JString};
+use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString};
 use jni::{EnvUnowned, jni_sig, jni_str};
 use lumbra_desktop::device::{self, Device, Level, Now, Order, Screen};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -66,6 +66,13 @@ impl Phone {
         self.0.run_on_java_main_thread(Box::new(move || java(&app, f)));
     }
 }
+impl Phone {
+    /// Método de `Movil` que recibe la actividad y un texto.
+    fn with_text(&self, method: &str, text: &str) {
+        let (method, text) = (jni::strings::JNIString::from(method), text.to_string());
+        self.later(move |(env, class, activity)| { let t = JString::new(env, &text)?; env.call_static_method(class, &method, jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)V"), &[activity.into(), (&t).into()]).map(drop) });
+    }
+}
 impl Device for Phone {
     fn keep_on(&self, on: bool) {
         let (keep, none) = (WindowManagerFlags::KEEP_SCREEN_ON, WindowManagerFlags::empty());
@@ -112,10 +119,9 @@ impl Device for Phone {
     fn notices(&self, on: bool, ask: bool) {
         self.later(move |(env, class, activity)| env.call_static_method(class, jni_str!("avisos"), jni_sig!("(Landroid/app/Activity;ZZ)V"), &[activity.into(), on.into(), ask.into()]).map(drop));
     }
-    fn install(&self, path: &str) {
-        let path = path.to_string();
-        self.later(move |(env, class, activity)| { let p = JString::new(env, &path)?; env.call_static_method(class, jni_str!("instala"), jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)V"), &[activity.into(), (&p).into()]).map(drop) });
-    }
+    fn install(&self, path: &str) { self.with_text("instala", path) }
+    fn scan(&self, help: &str) { self.with_text("escanea", help) }
+    fn share(&self, text: &str) { self.with_text("comparte", text) }
 }
 
 // ---- Lo que Java pide a Rust ----
@@ -143,6 +149,16 @@ extern "system" fn Java_app_lumbra_Descargas_trabaja<'a>(mut env: EnvUnowned<'a>
             if let Err(e) = r { eprintln!("aviso: {e}") }
         });
         Ok(())
+    }).resolve::<jni::errors::LogErrorAndDefault>()
+}
+/// Busca un código de Lumbra en una imagen en grises. `stride`: bytes de cada fila.
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_lumbra_Escaner_lee<'a>(mut env: EnvUnowned<'a>, _class: JClass<'a>, grey: JByteArray<'a>, width: i32, height: i32, stride: i32) -> bool {
+    env.with_env(|env| -> Outcome<bool> {
+        let px = env.convert_byte_array(&grey)?;
+        let (w, h, stride) = (width.max(0) as usize, height.max(0) as usize, stride.max(0) as usize);
+        let mut image = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| px.get(y * stride + x).copied().unwrap_or(255));
+        Ok(image.detect_grids().iter().filter_map(|g| g.decode().ok()).any(|(_, text)| device::scanned(&text)))
     }).resolve::<jni::errors::LogErrorAndDefault>()
 }
 /// Título y detalle de cada episodio nuevo, seguidos.

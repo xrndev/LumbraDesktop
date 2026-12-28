@@ -27,7 +27,7 @@ impl App {
             g.set_thumb(Image::default());
             let (tx, rx) = channel();
             let file = path.clone();
-            let _ = std::thread::Builder::new().name("miniaturas".into()).spawn(move || if let Err(e) = work(&file, &rx) { eprintln!("miniaturas: {e}") });
+            let _ = std::thread::Builder::new().name("miniaturas".into()).spawn(move || if let Err(e) = work(&file, &rx) { note!("miniaturas: {e}") });
             *self.thumbs.job.borrow_mut() = Some((path, tx));
         }
         self.thumbs.wanted.set(n);

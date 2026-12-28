@@ -15,6 +15,7 @@ libloading.workspace = true
 # La misma versión que usa Slint.
 jni = "0.22"
 slint = { workspace = true, features = ["backend-android-activity-06"] }
+rqrr = { version = "0.11.0", default-features = false }
 
 [features]
 # Abre al empezar el vídeo `prueba.mkv` de la carpeta privada. Solo en las compilaciones rápidas.

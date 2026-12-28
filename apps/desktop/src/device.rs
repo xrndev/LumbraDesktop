@@ -38,6 +38,9 @@ pub trait Device: Send + Sync {
     fn notices(&self, on: bool, ask: bool);
     /// Instala una versión nueva ya comprobada.
     fn install(&self, path: &str);
+    /// Abre la cámara para leer el código de otro equipo. `help`: qué se le dice al usuario.
+    fn scan(&self, help: &str);
+    fn share(&self, text: &str);
 }
 pub static DEVICE: std::sync::OnceLock<Box<dyn Device>> = std::sync::OnceLock::new();
 fn with(f: impl FnOnce(&dyn Device)) { if let Some(d) = DEVICE.get() { f(&**d) } }
@@ -67,6 +70,15 @@ pub fn download() { with(|d| d.download()) }
 pub fn notices(on: bool, ask: bool) { with(|d| d.notices(on, ask)) }
 #[cfg(target_os = "android")]
 pub fn install(path: &str) { with(|d| d.install(path)) }
+pub fn scan(help: &str) { with(|d| d.scan(help)) }
+pub fn share(text: &str) { with(|d| d.share(text)) }
+/// Lo que ha leído la cámara. Verdadero si es un código de Lumbra. Desde cualquier hilo.
+pub fn scanned(text: &str) -> bool {
+    if lumbra_core::transfer::from_qr(text).is_none() { return false }
+    let text = text.to_string();
+    let _ = slint::invoke_from_event_loop(move || crate::app::with(|a| a.scanned(&text)));
+    true
+}
 pub fn playing(now: Option<Now>) { with(|d| d.playing(now)) }
 
 /// El aparato se maneja con el dedo. Las teles usan las pantallas de mando.

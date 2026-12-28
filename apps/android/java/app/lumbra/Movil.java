@@ -95,6 +95,12 @@ public final class Movil {
         Avisos.programa(a, si);
     }
 
+    /** Abre la cámara para leer el código de otro dispositivo. */
+    public static void escanea(Activity a, String texto) { a.startActivity(new Intent(a, Escaner.class).putExtra("texto", texto)); }
+    public static void comparte(Activity a, String texto) {
+        a.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto), null));
+    }
+
     /** titulo nulo: ya no se ve nada. */
     public static void reproduce(Activity a, String titulo, boolean pausa, long ms, long total, float velocidad, boolean siguiente) {
         if (titulo == null) Mando.quita(a); else Mando.pon(a, titulo, pausa, ms, total, velocidad, siguiente);

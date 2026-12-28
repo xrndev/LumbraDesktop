@@ -4,7 +4,7 @@ use crate::settings::{self, Key};
 use crate::*;
 use lumbra_core::store::{Profile, Progress};
 use lumbra_core::trakt::{self, Seen, Token};
-use lumbra_core::{Error, download, time, transfer, update, voice};
+use lumbra_core::{Error, download, time, update, voice};
 use slint::ComponentHandle;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -122,6 +122,9 @@ impl App {
             Key::Services => { self.show_services(); self.ui.global::<Services>().set_open(true) }
             Key::Backup => self.save_backup(),
             Key::Give => self.give_copy(),
+            Key::Take => self.open_take(),
+            Key::Guide => self.open_guide(),
+            Key::Report => self.show_report(),
             Key::Restore => if self.sure(key) { self.restore_backup() },
             Key::Trakt => if settings::secret(&token_name(self.st.borrow().profile)).is_none() { self.connect_trakt() } else if self.sure(key) {
                 let _ = settings::set_secret(&token_name(self.st.borrow().profile), "");
@@ -171,7 +174,7 @@ impl App {
     pub fn restore_file(self: &Rc<Self>, path: &str) {
         match restore(&self.store, path.as_ref()) { Ok(()) => self.reload_everything(), Err(e) => self.say(e.to_string().into()) }
     }
-    fn reload_everything(self: &Rc<Self>) {
+    pub fn reload_everything(self: &Rc<Self>) {
         // Los perfiles ya no son los mismos: una cuenta de Trakt no debe acabar unida a otra persona.
         for p in self.store.profiles().unwrap_or_default() { let _ = settings::set_secret(&token_name(p.id), ""); }
         {
@@ -187,57 +190,6 @@ impl App {
         self.load_profile();
         self.go(Page::Profiles);
         self.say(self.ui.global::<Str>().get_restore_done());
-    }
-
-    // ---- De un equipo a otro ----
-    /// Enseña un código para que otro equipo copie todo, claves incluidas. Otra pulsación lo retira.
-    fn give_copy(self: &Rc<Self>) {
-        if self.st.borrow_mut().giving.take().is_some() { return }
-        let store = self.store.clone();
-        self.task(async move {
-            let data = tokio::task::spawn_blocking(move || {
-                let keys: serde_json::Map<_, _> = shared_keys().filter_map(|n| Some((n.to_string(), settings::secret(n)?.into()))).collect();
-                Ok::<_, Error>(serde_json::json!({ "copy": store.export()?, "keys": keys }).to_string().into_bytes())
-            }).await.map_err(|e| Error::Storage(e.to_string()))??;
-            transfer::Offer::new(data).await
-        }, |a, r| match r {
-            Ok(offer) => {
-                let (stop, stopped) = tokio::sync::oneshot::channel();
-                let code = offer.code.clone();
-                a.st.borrow_mut().giving = Some((code.clone(), stop));
-                a.show_settings();
-                a.task(async move { tokio::select! { r = offer.wait() => Some(r), _ = stopped => None } }, move |a, r| {
-                    let mine = a.st.borrow().giving.as_ref().is_some_and(|g| g.0 == code);
-                    if mine { a.st.borrow_mut().giving = None }
-                    if let Some(Ok(())) = r { a.say(a.ui.global::<Str>().get_give_done()) }
-                    if a.page() == Page::Settings { a.show_settings() }
-                });
-            }
-            Err(e) => a.say(e.to_string().into()),
-        });
-    }
-    pub fn take_copy(self: &Rc<Self>, code: String) {
-        let store = self.store.clone();
-        self.say(self.ui.global::<Str>().get_take_wait());
-        self.task(async move {
-            let data = transfer::take(&code).await?;
-            tokio::task::spawn_blocking(move || {
-                let all: serde_json::Value = serde_json::from_slice(&data)?;
-                store.snapshot(&data_dir().join("antes-de-restaurar.db"))?;
-                store.import(&all["copy"])?;
-                // Solo las claves conocidas: el nombre no lo decide el otro equipo.
-                for n in shared_keys() { if let Some(v) = all["keys"][n].as_str() { settings::set_secret(n, v).map_err(|e| Error::Storage(e.to_string()))?; } }
-                Ok::<_, Error>(())
-            }).await.map_err(|e| Error::Storage(e.to_string()))?
-        }, |a, r| {
-            let t = a.ui.global::<Str>();
-            match r {
-                Ok(()) => a.reload_everything(),
-                Err(Error::Unauthorized) => a.say(t.get_take_bad()),
-                Err(Error::Network(_) | Error::Timeout) => a.say(t.get_take_net()),
-                Err(e) => a.say(e.to_string().into()),
-            }
-        });
     }
 
     // ---- Trakt ----
@@ -298,7 +250,7 @@ impl App {
             a.st.borrow_mut().trakt_busy = false;
             match r {
                 Err(Error::Unauthorized) => { let _ = settings::set_secret(&token_name(profile), ""); a.say(a.ui.global::<Str>().get_trakt_lost()) }
-                Err(e) => eprintln!("trakt: {e}"),
+                Err(e) => note!("trakt: {e}"),
                 Ok(()) => {}
             }
         });
@@ -316,7 +268,7 @@ impl App {
             match r {
                 Ok(Some(r)) => { a.say(format!("{} {}", t.get_update_ready(), r.version).into()); a.st.borrow_mut().update = Some(r.clone()); if installed() && !asked { a.fetch_update(r, false) } }
                 Ok(None) => if asked { a.say(t.get_update_latest()) },
-                Err(e) => if asked { a.say(e.to_string().into()) } else { eprintln!("actualización: {e}") },
+                Err(e) => if asked { a.say(e.to_string().into()) } else { note!("actualización: {e}") },
             }
             if a.page() == Page::Settings { a.show_settings() }
         });
@@ -339,12 +291,12 @@ impl App {
             #[cfg(not(target_os = "android"))]
             // El instalador necesita que Lumbra esté cerrada.
             Ok(path) => if std::process::Command::new(path).spawn().is_ok() { let _ = slint::quit_event_loop(); } else { a.say(a.ui.global::<Str>().get_play_error()) },
-            Err(e) => if now { a.say(e.to_string().into()) } else { eprintln!("actualización: {e}") },
+            Err(e) => if now { a.say(e.to_string().into()) } else { note!("actualización: {e}") },
         });
     }
     /// Al cerrar: instala en silencio lo que se haya descargado.
     pub fn finish_update(&self) {
-        if let Some(p) = self.st.borrow_mut().update_file.take() && let Err(e) = std::process::Command::new(p).arg("/S").spawn() { eprintln!("actualización: {e}") }
+        if let Some(p) = self.st.borrow_mut().update_file.take() && let Err(e) = std::process::Command::new(p).arg("/S").spawn() { note!("actualización: {e}") }
     }
 
     // ---- Motor de voz ----

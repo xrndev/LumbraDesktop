@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Lumbra</title>
+<meta name="claude:search" content="Web de Lumbra, un reproductor de películas y series para Windows y Android que distingue castellano y latino y sigue con otra fuente en el mismo segundo. Compuesta como un programa de cine impreso, con funciones, precios, preguntas, contacto y descargas.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Reproductor de películas y series para Windows y Android. Distingue castellano y latino, y si una fuente se corta sigue con otra en el mismo segundo.">
+<meta name="theme-color" content="#ff7a3d">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Young+Serif&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:dark;
+  --fondo:#0b0a0c; --sup:#17151a; --sup2:#242027; --papel:#f6f1ec; --apagado:#a59c98;
+  --brasa:#ff7a3d; --oro:#ffb454; --tinta:#1b0d06; --grana:#7d1a16;
+  --lumbre:linear-gradient(100deg,#ff5f3d,#ffb454);
+  --m:clamp(16px,4vw,64px);
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--fondo);color:var(--papel);font:400 17px/1.5 Archivo,"Arial Nova",Arial,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul,dl,dd,fieldset{margin:0;padding:0;border:0}
+ul{list-style:none}
+svg{display:block}
+a{color:inherit;text-underline-offset:.2em}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+h1,h2,h3{font-weight:900;line-height:.92;letter-spacing:-.025em;text-wrap:balance}
+h2{font-size:clamp(44px,7.4vw,112px);font-stretch:75%}
+.oculto{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.salto{position:absolute;left:var(--m);top:-80px;z-index:9;background:var(--papel);color:var(--tinta);padding:12px 18px}
+.salto:focus{top:8px}
+.boton{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 24px;border:2px solid var(--tinta);background:var(--tinta);color:var(--papel);font-weight:700;text-decoration:none;border-radius:0}
+.boton:hover{background:var(--papel);color:var(--tinta)}
+.boton.linea{background:none;color:var(--tinta)}
+.boton.linea:hover{background:var(--tinta);color:var(--papel)}
+.boton:focus-visible{outline-color:var(--tinta)}
+
+/* Letras de los carteles inventados */
+.t{font-family:Archivo,Arial,sans-serif;font-weight:900}
+.t62{font-stretch:62%}.t125{font-stretch:125%}
+.ts{font-family:"Young Serif",Georgia,serif}
+
+/* Portada */
+.portada{background:var(--brasa);color:var(--tinta);display:grid;grid-template-columns:minmax(0,58fr) minmax(0,42fr);overflow:clip}
+.cabecera{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:14px var(--m);border-bottom:2px solid var(--tinta)}
+.marca{display:flex;align-items:center;gap:10px;font-weight:900;font-size:24px;letter-spacing:-.02em;text-decoration:none;min-height:44px}
+.marca svg{width:36px;height:36px}
+.menu{display:none}
+nav[popover]{position:static;display:flex;gap:4px 28px;margin:0;padding:0;border:0;width:auto;height:auto;background:none;color:inherit;overflow:visible}
+nav a{display:flex;align-items:center;min-height:44px;font-weight:600;text-decoration:none}
+nav a:hover{text-decoration:underline;text-decoration-thickness:3px}
+.titular{padding:clamp(28px,4vw,60px) 0 0 var(--m);container-type:inline-size}
+.titular span{display:block;white-space:nowrap;line-height:.9}
+.titular span:nth-child(1){font-stretch:112%;font-size:15.1cqw}
+.titular span:nth-child(2){font-stretch:62%;font-size:23.7cqw}
+.titular span:nth-child(3){font-stretch:88%;font-size:16cqw}
+.entrada{padding:clamp(24px,3vw,44px) 0 clamp(32px,4vw,60px) var(--m);display:grid;gap:24px;align-content:start}
+.entrada p{font-size:clamp(18px,1.5vw,21px);line-height:1.4;max-width:34em;font-weight:500}
+.entrada div{display:flex;flex-wrap:wrap;gap:12px}
+.ventana{grid-column:2;grid-row:2/4;position:relative;margin:clamp(28px,4vw,60px) 0 0 clamp(28px,4vw,64px);min-height:600px}
+
+/* Interfaz dibujada: todo va en em para poder escalarla entera */
+.app{position:absolute;inset:0;font-size:clamp(13px,1.12vw,17px);line-height:1.35;background:var(--fondo);color:var(--papel);display:grid;grid-template-columns:5.2em 1fr;border-radius:1em 0 0 0;overflow:hidden}
+.app .fondo{position:absolute;right:0;top:0;width:max(32em,100% - 5.2em);height:27em;-webkit-mask:linear-gradient(#000 35%,#0000 96%);mask:linear-gradient(#000 35%,#0000 96%)}
+.lado{position:relative;background:var(--fondo);padding:1.3em 0;display:grid;gap:1.35em;justify-items:center;align-content:start;font-size:.8em;color:var(--apagado)}
+.lado svg{width:1.7em;height:1.7em;margin:0 auto .2em}
+.lado .logo{width:2.9em;height:2.9em}
+.lado .ya{color:var(--papel)}.lado .ya svg{color:var(--brasa)}
+.pantalla{position:relative;padding:4.6em 0 0 1.6em;background:linear-gradient(90deg,#0b0a0cf2,#0b0a0cb8 45%,#0b0a0c00 78%)}
+.pantalla b.grande{display:block;font-size:2.8em;font-weight:900;line-height:1;letter-spacing:-.02em}
+.pantalla .ano{color:var(--papel);font-weight:700;margin-top:.6em}
+.pantalla .sinopsis{max-width:18em}
+.ordenes{display:flex;gap:.7em;margin:1.1em 0 1.9em;font-weight:700}
+.ordenes span{padding:.65em 1.3em;border-radius:2em;background:var(--sup2)}
+.ordenes span:first-child{background:var(--lumbre);color:var(--tinta)}
+.fila{font-weight:700;font-size:1.15em;margin-bottom:.6em}
+.carteles{display:flex;gap:.9em;margin-bottom:1.7em}
+.carteles figure{margin:0;flex:0 0 9.6em;font-size:1em}
+.carteles svg{width:100%;height:auto;border-radius:.7em}
+.carteles figcaption{font-size:.85em;margin-top:.5em;color:var(--apagado);white-space:nowrap}
+.carteles .foco svg{outline:.22em solid var(--brasa);outline-offset:.12em}
+.carteles .foco figcaption{color:var(--papel)}
+
+/* Castellano y latino */
+.idiomas{padding:clamp(56px,8vw,128px) var(--m) clamp(56px,7vw,112px);display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(28px,4vw,64px)}
+.voces{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 .3em;align-items:baseline;font-size:clamp(50px,11.8vw,190px);line-height:.95;letter-spacing:-.035em;font-weight:900}
+.voces label{position:relative;cursor:pointer;color:#6f6763}
+.voces label:hover{color:var(--apagado)}
+.voces input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.voces label:has(:checked){color:var(--oro);text-decoration:underline;text-decoration-thickness:.07em;text-underline-offset:.12em}
+.voces label:has(:focus-visible){outline:4px solid var(--papel);outline-offset:4px}
+.voces label:nth-of-type(1){font-stretch:80%}.voces label:nth-of-type(2){font-stretch:80%}
+.escena{position:relative;margin:0 0 0 calc(var(--m)*-1);align-self:start}
+.escena svg{width:100%;height:auto}
+.escena p{position:absolute;inset:auto 5% 3%;text-align:center;text-wrap:balance;font-size:clamp(16px,1.8vw,26px);line-height:1.25;font-weight:600;text-shadow:0 0 4px #000,0 2px 3px #000,0 0 2px #000}
+.reparto h2{font-size:clamp(28px,2.9vw,42px);font-stretch:88%;line-height:1.02}
+.reparto>p{margin:14px 0 22px;color:var(--apagado)}
+#fuentes{display:grid}
+#fuentes .grupo{font-weight:700;padding:16px 0 6px}
+#fuentes .grupo.si{color:var(--oro)}
+#fuentes .nombre{border-top:1px solid #4a434d;padding:9px 0;overflow-wrap:anywhere;font-stretch:85%}
+#fuentes .fuera{color:var(--apagado)}
+#fuentes mark{background:var(--sup2);color:var(--papel);padding:1px 5px}
+#fuentes .si mark{background:var(--oro);color:var(--tinta);font-weight:700}
+
+/* El corte */
+.corte{background:var(--oro);color:var(--tinta);display:grid;grid-template-columns:minmax(0,8fr) minmax(0,5fr);column-gap:clamp(24px,4vw,64px)}
+.video{position:relative;background:#000;min-height:clamp(230px,40vw,560px);overflow:hidden}
+.video>svg{position:absolute;inset:0;width:100%;height:100%}
+.video .busca{position:absolute;inset:0;display:none;place-items:center;background:#0b0a0ccc;color:var(--papel);font-weight:700;font-size:clamp(18px,2vw,26px)}
+.corte.buscando .busca{display:grid}
+.mando{padding:clamp(28px,4vw,56px) var(--m) 28px 0;display:grid;gap:18px;align-content:space-between}
+.mando h2{font-size:clamp(38px,4.6vw,72px)}
+#reloj{font-size:clamp(76px,9.4vw,148px);font-weight:900;font-stretch:62%;line-height:.8;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#parte{min-height:4.5em;font-weight:500}
+.mando div{display:flex;flex-wrap:wrap;gap:12px}
+.cintas{grid-column:1/-1;padding:0 var(--m) clamp(40px,5vw,72px) 0;position:relative}
+.cinta{display:grid;grid-template-columns:minmax(0,1fr) 12em;align-items:center;gap:16px;border-bottom:2px solid var(--tinta)}
+.cinta .via{position:relative;height:clamp(48px,5vw,68px);overflow:hidden}
+.tramo{position:absolute;inset:8px auto 8px 0;background:var(--tinta);
+  -webkit-mask:linear-gradient(#000 0 0) center/100% 56% no-repeat,repeating-linear-gradient(90deg,#000 0 7px,#0000 7px 15px);mask:linear-gradient(#000 0 0) center/100% 56% no-repeat,repeating-linear-gradient(90deg,#000 0 7px,#0000 7px 15px)}
+.tramo.rota{clip-path:polygon(0 0,calc(100% - 9px) 0,100% 18%,calc(100% - 11px) 36%,calc(100% - 2px) 55%,calc(100% - 12px) 74%,calc(100% - 3px) 100%,0 100%)}
+.aguja{position:absolute;top:0;bottom:0;width:4px;background:#c22a10}
+.cinta.latina .via{background:repeating-linear-gradient(135deg,#1b0d0633 0 2px,#0000 2px 11px)}
+.cinta span{font-size:15px;line-height:1.25;font-weight:600}
+.cinta small{display:block;font-size:14px;font-weight:500}
+
+/* Programación */
+.programa{padding:clamp(56px,8vw,120px) 0 0}
+.programa>h2{padding:0 var(--m) clamp(28px,4vw,56px);max-width:11em}
+.pase{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,13fr);border-top:2px solid var(--papel)}
+.pase>h3{padding:20px 16px 20px var(--m);font-size:clamp(20px,1.8vw,26px);font-stretch:88%;line-height:1.1;letter-spacing:-.01em;font-weight:700}
+.celdas{display:grid;grid-template-columns:repeat(12,minmax(0,1fr))}
+.celda{padding:20px clamp(16px,2vw,32px) 28px;border-left:1px solid #4a434d;position:relative;overflow:hidden}
+.celda h4{margin:0 0 10px;font-size:clamp(28px,3.2vw,50px);font-weight:900;font-stretch:75%;line-height:.95;letter-spacing:-.02em}
+.celda p{max-width:32em}
+.celda.campo{color:var(--tinta);border:0}
+.c5{grid-column:span 5}.c7{grid-column:span 7}.c4{grid-column:span 4}.c8{grid-column:span 8}.c12{grid-column:span 12}
+.caras{display:flex;gap:clamp(8px,1.4vw,20px);margin-top:28px}
+.caras figure{margin:0;flex:1;max-width:130px}
+.caras svg{width:100%;height:auto}
+.caras figcaption{font-weight:700;margin-top:8px;font-size:15px}
+.lenguas{display:grid;font-stretch:62%;font-weight:800;font-size:clamp(27px,2.6vw,38px);line-height:1.08}
+.cabeza{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center;border-top:1px solid #4a434d}
+.saltar{padding:10px 18px;border:2px solid var(--papel);font-weight:700}
+.tele{margin:20px calc(clamp(16px,2vw,32px)*-1) -28px}
+.tele svg{width:100%;height:auto}
+.celda:has(.flota){display:flex;flex-direction:column}
+.flota{position:relative;flex:1;min-height:clamp(150px,16vw,220px);margin:22px calc(clamp(16px,2vw,32px)*-1) -28px 0;background:var(--papel);overflow:hidden}
+.flota i{display:block;height:9px;margin:18px 40% 0 20px;background:#cfc5bd}
+.flota i+i{margin-right:22%}.flota i+i+i{margin-right:52%}
+.flota svg{position:absolute;right:18px;bottom:18px;width:58%;height:auto;outline:3px solid var(--tinta)}
+.sigue{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:clamp(16px,3vw,48px);padding-right:0;padding-block:0;min-height:clamp(200px,20vw,300px)}
+.sigue>div{padding:20px 0 28px}
+.sigue>svg{width:100%;height:100%}
+.bajadas{margin-top:22px;display:grid;gap:14px}
+.bajadas li{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-weight:600}
+.bajadas i{grid-column:1/-1;height:8px;background:linear-gradient(90deg,var(--brasa) var(--v),var(--sup2) 0)}
+.bajadas span{color:var(--apagado);font-weight:400}
+.pasar{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,3fr) minmax(0,4fr);gap:clamp(16px,3vw,44px);background:var(--oro);padding-bottom:0}
+.pasar p{padding-bottom:28px}
+.pasar .qr{align-self:center;width:100%;margin-bottom:20px}
+.movil{align-self:end;font-size:clamp(9px,.92vw,14px);height:24em;background:var(--fondo);color:var(--papel);border:.55em solid var(--tinta);border-bottom:0;border-radius:2.2em 2.2em 0 0;overflow:hidden;position:relative;line-height:1.3}
+.movil .fondo{position:absolute;inset:0 0 auto;width:100%;height:15em;-webkit-mask:linear-gradient(#000 40%,#0000);mask:linear-gradient(#000 40%,#0000)}
+.movil div{position:relative;padding:10em 1.2em 0}
+.movil b{font-size:2em;display:block;font-weight:900}
+.movil em{display:inline-block;font-style:normal;font-weight:700;margin:.7em 0 1.2em;padding:.7em 1.5em;border-radius:2em;background:var(--lumbre);color:var(--tinta)}
+.movil .carteles figure{flex-basis:8em}
+
+/* Precios */
+.precios{background:var(--brasa);color:var(--tinta);padding:clamp(56px,7vw,112px) var(--m) clamp(56px,8vw,120px)}
+.precios header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:24px;margin-bottom:clamp(28px,4vw,56px)}
+.cobro{display:flex;border:2px solid var(--tinta)}
+.cobro label{position:relative;display:grid;place-items:center;min-height:48px;padding:0 22px;font-weight:700;cursor:pointer}
+.cobro input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
+.cobro label:has(:checked){background:var(--tinta);color:var(--papel)}
+.cobro label:has(:focus-visible){outline:3px solid var(--tinta);outline-offset:4px}
+.taquilla{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(18px,2.4vw,36px)}
+.boleto{--x:70%;--r:15px;display:grid;grid-template-columns:var(--x) 1fr;color:var(--tinta);
+  -webkit-mask:radial-gradient(circle var(--r) at var(--x) 0,#0000 97%,#000),radial-gradient(circle var(--r) at var(--x) 100%,#0000 97%,#000);-webkit-mask-composite:source-in;
+  mask:radial-gradient(circle var(--r) at var(--x) 0,#0000 97%,#000),radial-gradient(circle var(--r) at var(--x) 100%,#0000 97%,#000);mask-composite:intersect}
+.boleto>*{padding:clamp(20px,2.4vw,36px)}
+.boleto h3{font-size:clamp(40px,5vw,76px);font-stretch:112%;line-height:.9}
+.boleto p{max-width:33em}
+.boleto .cifra{font-weight:900;font-stretch:62%;letter-spacing:-.03em;line-height:.8;white-space:nowrap}
+.boleto .resguardo{border-left:3px dashed currentColor}
+.general{grid-column:1/-1;background:var(--tinta);color:var(--papel)}
+.general .cuerpo{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px clamp(24px,4vw,64px);align-items:center}
+.general h3{grid-column:2;align-self:end}
+.general .cifra{font-size:clamp(130px,19vw,300px);color:var(--oro);grid-row:1/4}
+.general .cuerpo p:not(.cifra),.general .cuerpo .boton{grid-column:2;justify-self:start}
+.general .boton{background:var(--oro);border-color:var(--oro);color:var(--tinta)}
+.general .boton:hover{background:var(--papel)}
+.general .boton:focus-visible{outline-color:var(--papel)}
+.general .resguardo{padding:0;border-color:var(--brasa);overflow:hidden;position:relative;min-height:200px}
+.general .resguardo svg{position:absolute;inset:0;width:100%;height:100%}
+.plus{--x:100%;background:var(--oro);grid-template-columns:1fr;grid-template-rows:1fr auto;-webkit-mask:none;mask:none;clip-path:polygon(0 0,100% 0,100% calc(100% - 34px),calc(100% - 34px) 100%,0 100%)}
+.plus .cuerpo,.familia .cuerpo{display:grid;gap:16px;align-content:start}
+.plus .cifra,.familia .cifra{font-size:clamp(76px,9vw,136px);margin:10px 0 0}
+.plus .resguardo{border:0;border-top:3px dashed var(--tinta);display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding-block:18px;padding-right:44px}
+.aun{font-weight:800;font-size:20px;font-stretch:112%}
+.familia{--x:72%;background:var(--papel)}
+.familia .cuerpo{align-content:space-between}
+.familia .resguardo{padding:0;display:grid;grid-template-rows:repeat(5,1fr)}
+.familia .resguardo li{display:flex;align-items:center;gap:12px;padding:8px clamp(8px,1.6vw,22px);font-weight:700;border-top:3px dashed var(--tinta);line-height:1.1}
+.familia .resguardo li:first-child{border:0}
+.familia .resguardo svg{width:clamp(36px,3.8vw,56px);height:auto;flex:none}
+.pie-boleto{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
+.cada{font-weight:600}
+
+/* Preguntas */
+.preguntas{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr)}
+.apuntador{position:relative;background:var(--grana);overflow:hidden;min-height:260px}
+.apuntador svg{position:absolute;inset:0;width:100%;height:100%}
+.apuntador h2{position:relative;padding:clamp(36px,5vw,80px) 16px 0 var(--m)}
+.lista{padding:clamp(36px,5vw,80px) var(--m) clamp(48px,6vw,96px) clamp(16px,5vw,80px)}
+details{border-top:1px solid #6b626e}
+details:last-child{border-bottom:1px solid #6b626e}
+summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:20px;align-items:center;min-height:64px;padding:12px 0;font-weight:700;font-size:clamp(19px,1.7vw,24px);line-height:1.2}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";flex:none;width:16px;height:18px;background:var(--brasa);clip-path:polygon(0 0,100% 50%,0 100%)}
+[open]>summary::after{rotate:90deg}
+details p{padding:0 40px 24px 0;max-width:38em;color:#d3cbc6}
+
+/* Contacto */
+.contacto{background:var(--oro);color:var(--tinta);display:grid;grid-template-columns:minmax(0,8fr) minmax(0,5fr);gap:clamp(24px,5vw,88px);padding:clamp(56px,7vw,112px) var(--m)}
+.contacto h2{grid-column:1/-1}
+form{display:grid;gap:22px}
+form label{display:grid;gap:4px;font-weight:700}
+select,textarea{width:100%;background:none;border:0;border-bottom:3px solid var(--tinta);border-radius:0;min-height:52px;font-size:20px;font-weight:500;padding:8px 0;color:var(--tinta)}
+select option{background:var(--papel);color:var(--tinta)}
+textarea{line-height:44px;padding:0;min-height:176px;resize:vertical;border:0;background:repeating-linear-gradient(#0000 0 42px,var(--tinta) 42px 44px) local}
+form .boton{justify-self:start}
+.publico{align-self:start;border:3px solid var(--tinta);padding:24px;font-weight:500;display:grid;gap:14px;rotate:1.2deg}
+.publico b{font-size:clamp(28px,2.8vw,40px);font-weight:900;font-stretch:75%;line-height:1}
+
+/* Descargas y pie */
+.descargas{padding-top:clamp(56px,7vw,112px);overflow:clip}
+.descargas>p{padding:0 var(--m) clamp(24px,3vw,40px);font-size:20px;max-width:34em}
+.descargas a{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:0 24px;padding:clamp(14px,2vw,28px) var(--m);text-decoration:none;border-top:2px solid var(--papel)}
+.descargas strong{font-size:clamp(66px,16.5vw,264px);line-height:.86;letter-spacing:-.045em;font-weight:900;font-stretch:90%}
+.descargas a+a strong{font-stretch:62%;letter-spacing:-.02em}
+.descargas span{font-weight:700;font-size:20px;padding-bottom:.4em;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.25em}
+.descargas a:hover,.descargas a:focus-visible{background:var(--lumbre);color:var(--tinta);outline-offset:-8px}
+footer{border-top:2px solid var(--papel);padding:32px var(--m) 48px;display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:20px 48px}
+footer p{max-width:36em}
+footer ul{display:flex;flex-wrap:wrap;gap:0 28px;justify-content:end}
+footer li a{display:flex;align-items:center;min-height:44px}
+footer small{font-size:14px;color:var(--apagado);grid-column:1/-1}
+
+@media(max-width:900px){
+  .portada{grid-template-columns:minmax(0,1fr)}
+  .titular,.entrada{padding-right:var(--m)}
+  .ventana{grid-column:1;grid-row:auto;margin:0 0 0 clamp(16px,12vw,110px);min-height:0;height:clamp(400px,62vw,520px)}
+  .idiomas,.corte,.contacto,footer{grid-template-columns:minmax(0,1fr)}
+  .escena{margin-right:calc(var(--m)*-1)}
+  .mando{padding-left:var(--m)}
+  .cintas{padding-top:12px}
+  .pase{grid-template-columns:minmax(0,1fr)}
+  .pase>h3{padding-bottom:12px;color:var(--oro)}
+  .celda:first-child{border-left:0;padding-left:var(--m)}
+  .taquilla{grid-template-columns:minmax(0,1fr)}
+  .preguntas{grid-template-columns:minmax(0,1fr)}
+  .apuntador{height:440px}
+  .celda.c12{padding-left:var(--m)}
+  .lista{padding-left:var(--m)}
+  footer ul{justify-content:start}
+}
+@media(max-width:700px){
+  .menu{display:block;min-height:44px;padding:0 16px;background:none;border:2px solid var(--tinta);font-weight:700}
+  nav[popover]{display:none;position:fixed;inset:0 0 auto;padding:20px var(--m) 28px;background:var(--tinta);color:var(--papel)}
+  nav:popover-open{display:grid;gap:0}
+  nav a{font-size:34px;font-weight:900;font-stretch:75%;min-height:56px}
+  .celdas>*{grid-column:1/-1}
+  .celda{border-left:0;padding-inline:var(--m)}
+  .celda+.celda:not(.campo){border-top:1px solid #4a434d}
+  .tele,.flota{margin-right:calc(var(--m)*-1)}
+  .flota{margin-left:calc(var(--m)*-1)}
+  .sigue{grid-template-columns:minmax(0,1fr);gap:0;padding-right:0}
+  .sigue>svg{width:calc(100% + var(--m));margin-left:calc(var(--m)*-1);height:auto}
+  .app{font-size:11.5px}.app .fondo{right:-5em}
+  .tele{margin-left:calc(var(--m)*-1)}
+  .pasar{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+  .pasar>div:first-child{grid-column:1/-1}
+  .cinta{grid-template-columns:minmax(0,1fr);gap:0;padding:8px 0 0}
+  .cinta span{padding-left:var(--m)}
+  .cinta small{display:inline;margin-left:.4em}
+  .cintas{padding-right:0}
+  .boleto{--x:66%}.familia .boton{padding:0 10px;text-align:center}
+  .general{grid-template-columns:1fr;-webkit-mask:none;mask:none}
+  .general .cuerpo{display:grid;grid-template-columns:1fr}
+  .general .cuerpo>*{grid-column:1!important;grid-row:auto!important}
+  .general .resguardo{border-left:0;border-top:3px dashed var(--brasa);min-height:290px}
+  .familia .resguardo li{flex-direction:column;justify-content:center;gap:4px;font-size:14px;text-align:center}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
+</style>
+</head>
+<body>
+<a class="salto" href="#contenido">Ir al contenido</a>
+
+<!-- Dibujos: carteles de películas inventadas y escenas -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff4d3a"/><stop offset="1" stop-color="#ffb454"/></linearGradient>
+<linearGradient id="noche" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f2a33"/><stop offset="1" stop-color="#2f6468"/></linearGradient>
+<linearGradient id="tarde" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9482b"/><stop offset="1" stop-color="#ff9a4a"/></linearGradient>
+<symbol id="logo" viewBox="0 0 256 256"><rect width="256" height="256" rx="60" fill="#141014"/><path d="M92 58C92 48 103 42 112 48L202 112C214 120 214 136 202 144L112 208C103 214 92 208 92 198Z" fill="url(#g)"/><circle cx="58" cy="198" r="16" fill="#ff5f3d"/></symbol>
+
+<symbol id="faro" viewBox="0 0 200 300"><path fill="url(#noche)" d="M0 0h200v300H0z"/><path fill="#ffb454" d="M130 118 0 78v84z"/><path fill="#c98a45" d="m134 118 66-20v44z"/><path fill="#1b474d" d="M0 224h200v76H0z"/><path fill="#2d6a6d" d="M0 232h70v3H0zm20 14h64v3H20zm140-10h40v3h-40z"/><path fill="#f3e9dc" d="M119 132h26l10 124h-46z"/><path fill="#cbb8a4" d="M134 132h11l10 124h-17z"/><path fill="#d8432b" d="m116 164 31 0 2 24h-35zm-3.500 48h38l2 24h-42z"/><path fill="#a52d1b" d="M136.500 164H147l2 24h-11zm2.500 48h12l2 24h-12.500z"/><path fill="#0b1c21" d="M114 128h36v6h-36zm5-22h26v4h-26zm0 0 13-14 13 14z"/><path fill="#fff2cf" d="M122 110h20v18h-20z"/><path fill="#0b1c21" d="M64 300c4-26 22-30 34-46 14-8 50-10 66 2 6 14 26 20 36 44z"/><text class="t t62" x="14" y="58" font-size="52" fill="#f3e9dc" textLength="172" lengthAdjust="spacingAndGlyphs">FARO NORTE</text></symbol>
+
+<symbol id="telesilla" viewBox="0 0 200 300"><path fill="#e3eaec" d="M0 0h200v300H0z"/><path fill="#b4c8d0" d="m0 210 92-120 42 50 26-26 40 48v138H0z"/><path fill="#fff" d="m92 90 42 50-22 14-14-12-20 20-24-22z"/><path fill="#8ba6b1" d="m92 90 42 50 26-26 40 48v138H128z" opacity=".55"/><path stroke="#17151a" stroke-width="2" d="M0 38 200 98"/><path fill="none" stroke="#17151a" stroke-width="4" d="M96 66v44c0 8-12 8-12 16v22h48"/><path fill="#d8432b" d="M80 116h10v32h44v9H80z"/><path fill="#17151a" d="M112 128c0-14 16-14 16 0v18h-16z"/><circle cx="120" cy="113" r="7" fill="#17151a"/><path fill="#17151a" d="M114 146h6v20h-6zm10 0h6v16h-6z"/><path fill="#17313a" d="m0 300 12-60 12 60zm16 0 16-84 16 84zm136 0 14-70 14 70zm22 0 14-96 14 96z"/><text class="t t125" x="46" y="284" font-size="24" fill="#17151a" textLength="106" lengthAdjust="spacingAndGlyphs">TELESILLA</text><text class="t t62" x="72" y="256" font-size="62" fill="#d8432b">14</text></symbol>
+
+<symbol id="cabra" viewBox="0 0 200 300"><path fill="#ffb454" d="M0 0h200v300H0z"/><path fill="#d8432b" d="M22 300c4-52 38-66 78-66s74 14 78 66z"/><path fill="#fff2cf" d="M52 242 134 300h-30L34 256z"/><path fill="none" stroke="#1b0d06" stroke-width="15" stroke-linecap="round" d="M82 128C76 84 44 76 30 100M118 128c6-44 38-52 52-28"/><path fill="#1b0d06" d="M66 146C44 134 24 142 14 158c18 12 38 12 54 2zm68 0c22-12 42-4 52 12-18 12-38 12-54 2z"/><path fill="#fff8ec" d="M66 128c10-14 58-14 68 0 6 26-4 56-10 84-6 18-42 18-48 0-6-28-16-58-10-84z"/><path fill="#e2cdb2" d="M100 118c16 0 28 2 34 10 6 26-4 56-10 84-3 9-13 13-24 13z"/><path fill="#1b0d06" d="M88 218c4 22 8 30 14 36 4-8 8-16 10-36z"/><ellipse cx="82" cy="154" rx="9" ry="7" fill="#d8872e"/><ellipse cx="118" cy="154" rx="9" ry="7" fill="#d8872e"/><path fill="#1b0d06" d="M75 152h14v4H75zm36 0h14v4h-14zM88 200l12 8 12-8-4 12H92z"/><text class="t t62" x="14" y="42" font-size="36" fill="#1b0d06" textLength="172" lengthAdjust="spacingAndGlyphs">LAS CABRAS</text><text class="t t125" x="14" y="64" font-size="19" fill="#1b0d06" textLength="172" lengthAdjust="spacingAndGlyphs">DEL ALCALDE</text></symbol>
+
+<symbol id="orbita" viewBox="0 0 200 300"><path fill="#3a1020" d="M0 0h200v300H0z"/><path fill="#fff2cf" d="M24 34h3v3h-3zm120 18h3v3h-3zm32-30h4v4h-4zM60 72h2v2h-2zm120 60h3v3h-3zM12 130h3v3h-3z"/><path fill="#d9d2cc" d="M20 300c0-40 30-52 80-52s96 12 96 52z"/><circle cx="106" cy="178" r="84" fill="#f6f1ec"/><path fill="#c9bfb8" d="M106 94a84 84 0 0 1 0 168c40-30 50-120 0-168z"/><rect x="38" y="126" width="126" height="98" rx="46" fill="#17090f"/><path fill="#ff7a3d" d="M52 210c20-36 74-46 108-24-4 24-22 38-42 38H84c-14 0-26-6-32-14z"/><path fill="#ffb454" d="M52 210c20-36 74-46 108-24l1-9c-38-22-92-10-114 27z"/><path fill="#fff" d="M56 146c8-8 16-10 26-10l-2 7c-8 0-12 2-18 8z"/><text class="t t125" x="14" y="46" font-size="33" fill="#ffb454" textLength="172" lengthAdjust="spacingAndGlyphs">ÓRBITA</text><text class="t t125" x="118" y="70" font-size="22" fill="#ffb454" textLength="68" lengthAdjust="spacingAndGlyphs">BAJA</text></symbol>
+
+<symbol id="siesta" viewBox="0 0 200 300"><path fill="#7a2415" d="M0 0h200v300H0z"/><path fill="#ff9a4a" d="M24 78h152v160H24z"/><path fill="#ffd58a" d="M24 78h152v10H24zm0 20h152v10H24zm0 20h152v10H24zm0 20h152v10H24zm0 20h152v10H24z"/><path fill="#c74a24" d="M24 88h152v3H24zm0 20h152v3H24zm0 20h152v3H24zm0 20h152v3H24zm0 20h152v3H24z"/><path fill="#4a130b" d="M10 238h180v14H10z"/><path fill="#1b0d06" d="M42 238c-4-30 24-42 58-40 14 0 20-6 22-16l8 8h12l8-8c4 14 4 26-2 34 6 8 8 14 8 22zM46 230c-20 2-24 24-14 44 4 6 10 2 7-4-7-14-5-24 7-26z"/><path stroke="#ffb454" stroke-width="2" fill="none" d="M128 202q4 4 8 0m4 0q4 4 8 0"/><text class="ts" x="100" y="38" font-size="25" text-anchor="middle" fill="#ffd58a">La siesta</text><text class="ts" x="100" y="62" font-size="21" text-anchor="middle" fill="#ffd58a">de Olmo</text></symbol>
+
+<symbol id="maletas" viewBox="0 0 200 300"><path fill="#f3b7a2" d="M0 0h200v300H0z"/><path fill="#d98b75" d="M0 262h200v38H0z"/><g fill="none" stroke="#1b0d06" stroke-width="6"><path d="M84 92V80h34v12M78 142v-8h40v8"/></g><rect x="60" y="92" width="86" height="48" rx="6" fill="#ffb454"/><path fill="#d8872e" d="M60 124h86v10q0 6-6 6H66q-6 0-6-6z"/><rect x="38" y="140" width="118" height="54" rx="6" fill="#1f5a60"/><path fill="#143f45" d="M38 176h118v12q0 6-6 6H44q-6 0-6-6z"/><rect x="24" y="194" width="150" height="72" rx="7" fill="#a52d1b"/><path fill="#7d1a16" d="M24 242h150v17q0 7-7 7H31q-7 0-7-7z"/><path fill="#1b0d06" d="M48 194h9v72h-9zm92 0h9v72h-9zM62 140h7v54h-7zm64 0h7v54h-7zM74 92h6v48h-6zm52 0h6v48h-6z"/><circle cx="98" cy="222" r="15" fill="#f3e9dc"/><path fill="#1f5a60" d="m88 228 10-16 10 16z"/><path fill="#f3e9dc" d="m82 154 26-4 2 16-26 4z"/><text class="ts" x="14" y="48" font-size="42" fill="#1b0d06">Tres</text><text class="ts" x="100" y="290" font-size="34" text-anchor="middle" fill="#1b0d06" textLength="170" lengthAdjust="spacingAndGlyphs">maletas</text></symbol>
+
+<symbol id="nado" viewBox="0 0 200 300"><path fill="#1f7f86" d="M0 0h200v300H0z"/><path fill="#2f979b" d="M56 0h88v300H56z"/><path stroke="#f3e9dc" stroke-width="8" stroke-dasharray="14 10" d="M56 90v210"/><path stroke="#d8432b" stroke-width="8" stroke-dasharray="14 10" d="M144 90v210"/><path fill="#0f4d55" opacity=".6" d="M94 130c20-4 38 2 38 20l-4 60-6 60h-22l-6-60z"/><path fill="none" stroke="#e9b48e" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" d="m84 146-20-34 22-34M110 148l22 28-6 28"/><path fill="#e9b48e" d="M78 138h38c4 14-2 28-4 44H84c-4-16-8-30-6-44z"/><path fill="#17151a" d="M83 152h30l-1 42H84z"/><path fill="#e9b48e" d="M84 194h12l-2 66h-8zm16 0h12l-3 58h-8z"/><circle cx="97" cy="122" r="17" fill="#ff7a3d"/><path fill="#c74a24" d="M97 105a17 17 0 0 1 0 34c10-10 10-24 0-34z"/><path fill="#d9f0ec" d="M76 258c8 6 12 20 4 32 10-6 12-14 18-14s10 6 18 12c-6-12-2-24 4-34-12 8-30 10-44 4z"/><text class="t t62" x="12" y="50" font-size="46" fill="#f3e9dc" textLength="176" lengthAdjust="spacingAndGlyphs">INVIERNO</text><text class="t t62" x="12" y="78" font-size="28" fill="#f3e9dc">A NADO</text></symbol>
+
+<symbol id="escena-faro" viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice"><path fill="url(#noche)" d="M0 0h800v450H0z"/><path fill="#ffb454" d="M548 96 0-60v250z"/><path fill="#ffd08a" d="M548 96 0 20v90z"/><path fill="#c98a45" d="m556 96 244-60v112z"/><path fill="#214f55" d="M0 268q160-30 330 6t470-10v186H0z"/><path fill="#1b474d" d="M0 306h800v144H0z"/><path fill="#e0a65a" d="M60 318h150v4H60zm50 18h120v4H110zm-70 20h90v4H40zm250-34h70v4h-70z"/><path fill="#f3e9dc" d="M524 122h56l20 236h-96z"/><path fill="#cbb8a4" d="M558 122h22l20 236h-34z"/><path fill="#d8432b" d="M519 176h66l4 48h-74zm-8 96h82l4 46h-90z"/><path fill="#a52d1b" d="M562 176h23l4 48h-23zm7 96h24l4 46h-25z"/><path fill="#0b1c21" d="M512 114h80v10h-80zm12-38h56v8h-56zm0 0 28-28 28 28zM548 30h8v24h-8z"/><path fill="#fff2cf" d="M530 84h44v30h-44z"/><path fill="#0b1c21" d="M380 450c10-50 60-52 96-92 50-20 130-14 156 6 30 30 80 30 168 86z"/><path fill="#17313a" d="M476 358c50-20 130-14 156 6l-60 12z"/><path fill="#0b1c21" d="m180 298 60 0-12 18h-38zm26-4V252l26 40z"/></symbol>
+
+<symbol id="escena-coche" viewBox="0 0 800 450"><path fill="url(#tarde)" d="M0 0h800v450H0z"/><circle cx="560" cy="196" r="118" fill="#ffd08a"/><path fill="#a53420" d="M0 236q120-70 260-22t260 10 280-26v150H0z"/><path fill="#6d1c14" d="M0 282q240-36 420-6t380-12v90H0z"/><path fill="#2a100b" d="M0 336h800v114H0z"/><path fill="#ffb454" d="M40 392h110v7H40zm230 0h110v7H270zm230 0h110v7H500zm230 0h70v7h-70z"/><path fill="#1b0d06" opacity=".7" d="M170 358h420l-30 16H200z"/><path fill="#f3e9dc" d="M176 352c-12-46 6-66 44-70l50-8 44-58c6-8 12-10 22-10h130c12 0 18 4 24 14l34 54 38 8c26 6 32 34 24 70z"/><path fill="#cbb8a4" d="M172 326h418l-4 26H176z"/><path fill="#5a2015" d="m292 272 34-44c4-6 8-6 14-6h50v50zm110 0v-50h60c6 0 10 2 14 8l26 42z"/><circle cx="352" cy="252" r="14" fill="#1b0d06"/><path fill="#1b0d06" d="M334 272c0-16 36-16 36 0zm94 0c0-20 34-20 34 0z"/><circle cx="445" cy="246" r="14" fill="#1b0d06"/><path fill="#cbb8a4" d="M394 280h4v66h-4zM412 288h26v5h-26zM304 288h26v5h-26z"/><path fill="#fff2cf" d="M176 300h22v18h-26z"/><path fill="#d8432b" d="M576 296h16v20h-14z"/><g fill="#1b0d06"><circle cx="256" cy="352" r="36"/><circle cx="510" cy="352" r="36"/></g><g fill="#cbb8a4"><circle cx="256" cy="352" r="16"/><circle cx="510" cy="352" r="16"/></g><path fill="#1b0d06" d="M322 200h156v6H322z"/><rect x="330" y="152" width="140" height="48" rx="5" fill="#a52d1b"/><path fill="#7d1a16" d="M330 184h140v11q0 5-5 5H335q-5 0-5-5z"/><rect x="346" y="112" width="108" height="40" rx="5" fill="#1f5a60"/><rect x="362" y="80" width="76" height="32" rx="5" fill="#ffb454"/><path fill="#1b0d06" d="M350 152h8v48h-8zm92 0h8v48h-8zM364 112h6v40h-6zm66 0h6v40h-6zM374 80h5v32h-5zm46 0h5v32h-5zM388 72h24v8h-5v-3h-14v3h-5z"/><path fill="#2a100b" d="M692 336V130h10v206zM652 148h90v8h-90zm12 26h66v7h-66zM656 138h6v10h-6zm76 0h6v10h-6z"/></symbol>
+
+<symbol id="telon" viewBox="0 0 400 640" preserveAspectRatio="xMidYMax slice"><path fill="#8f1f18" d="M0 0h400v640H0z"/><path fill="#6b1310" d="M36 0h26q10 260-6 520H30Q48 260 36 0zm84 0h22q6 260-2 520h-26q12-260 6-520zm86 0h24q-6 260 2 520h-28q8-260 2-520zm84 0h26q-12 260 6 520h-28q4-260-4-520zm80 0h24q-8 260 6 520h-26q8-260-4-520z"/><path fill="#ffb454" d="M0 508h400v16H0z"/><path fill="#1b0d06" d="M0 524h400v116H0z"/><path fill="#ffb454" d="M92 640 40 300h320l-52 340z" opacity=".22"/><path fill="#3a1a10" d="M96 640v-60a104 104 0 0 1 208 0v60z"/><path fill="#ffb454" d="M116 640v-58a84 84 0 0 1 168 0v58z"/><path fill="#1b0d06" d="M130 640c2-32 26-38 48-42v-12c-16-8-22-26-20-44 2-24 20-34 42-34s42 10 42 34c2 18-4 36-20 44v12c22 4 46 10 48 42z"/><path fill="#f0c39c" d="M168 548c0-20 14-28 32-28s32 8 32 28c0 26-14 44-32 44s-32-18-32-44z"/><path fill="#1b0d06" d="M176 546h16v5h-16zm32 0h16v5h-16zM166 542c4-26 64-28 68 0-20-10-48-10-68 0z"/><ellipse cx="200" cy="573" rx="6" ry="7" fill="#7d1a16"/><path fill="#f0c39c" d="M222 562c10-8 26-10 34 0 8 14 0 36-10 48l-20-8c2-14-8-26-4-40z"/><path stroke="#c98a5c" stroke-width="2.500" fill="none" d="m230 566 18 4m-18 8 18 4m-18 8 16 3"/></symbol>
+
+<symbol id="ana" viewBox="0 0 100 100"><path fill="#1f7f86" d="M0 0h100v100H0z"/><path fill="#1b0d06" d="M22 100V48c0-40 56-40 56 0v52z"/><ellipse cx="50" cy="54" rx="19" ry="23" fill="#e9b48e"/><path fill="#1b0d06" d="M30 46c8 0 24-4 30-14l10 16V28H30z"/><path fill="#f3e9dc" d="M18 100c2-18 18-20 32-20s30 2 32 20z"/></symbol>
+<symbol id="beto" viewBox="0 0 100 100"><path fill="#ffb454" d="M0 0h100v100H0z"/><ellipse cx="50" cy="46" rx="21" ry="25" fill="#a5673f"/><path fill="#1b0d06" d="M28 40c0-28 44-28 44 0-10-8-34-8-44 0zm1 10c2 32 40 32 42 0-6 8-12 8-21 8s-15 0-21-8z"/><path fill="#a52d1b" d="M14 100c2-22 18-24 36-24s34 2 36 24z"/></symbol>
+<symbol id="iaia" viewBox="0 0 100 100"><path fill="#7d1a16" d="M0 0h100v100H0z"/><circle cx="50" cy="20" r="12" fill="#f3e9dc"/><circle cx="50" cy="46" r="29" fill="#f3e9dc"/><ellipse cx="50" cy="52" rx="19" ry="21" fill="#f0c39c"/><g fill="none" stroke="#1b0d06" stroke-width="3"><circle cx="42" cy="51" r="7"/><circle cx="59" cy="51" r="7"/></g><path fill="#1f5a60" d="M14 100c2-20 18-23 36-23s34 3 36 23z"/></symbol>
+<symbol id="nico" viewBox="0 0 100 100"><path fill="#f6f1ec" d="M0 0h100v100H0z"/><path fill="#ff7a3d" d="m20 14 22 12h16l22-12-4 38c0 44-52 44-52 0z"/><ellipse cx="50" cy="56" rx="19" ry="18" fill="#f0c39c"/><circle cx="43" cy="54" r="3"/><circle cx="57" cy="54" r="3"/><path fill="#ff7a3d" d="M12 100c2-18 20-20 38-20s36 2 38 20z"/></symbol>
+<symbol id="noa" viewBox="0 0 100 100"><path fill="#ff7a3d" d="M0 0h100v100H0z"/><circle cx="26" cy="36" r="15"/><circle cx="74" cy="36" r="15"/><path d="M28 46c0-32 44-32 44 0z"/><ellipse cx="50" cy="52" rx="20" ry="22" fill="#7a4a30"/><path d="M29 46c10-2 30-2 42 0-4-24-38-24-42 0z"/><path fill="#ffb454" d="M14 100c2-20 18-23 36-23s34 3 36 23z"/></symbol>
+</defs>
+</svg>
+
+<div class="portada" id="inicio">
+  <header class="cabecera">
+    <a class="marca" href="#inicio"><svg aria-hidden="true"><use href="#logo"/></svg>Lumbra</a>
+    <button class="menu" popovertarget="menu">Menú</button>
+    <nav id="menu" popover aria-label="Principal">
+      <a href="#funciones">Funciones</a><a href="#precios">Precios</a><a href="#preguntas">Preguntas</a><a href="#contacto">Contacto</a><a href="#descargas">Descargar</a>
+    </nav>
+  </header>
+  <h1 class="titular"><span>La película, </span><span>en tu idioma </span><span>hasta el final.</span></h1>
+  <div class="entrada" id="contenido">
+    <p>Lumbra es un reproductor de películas y series para Windows y Android. Separa el castellano del latino y, si una fuente se corta, sigue con otra en el mismo segundo. Funciona con addons de Stremio, plugins de Nuvio y servicios debrid.</p>
+    <div><a class="boton" href="#descargas">Descargar gratis</a><a class="boton linea" href="#funciones">Ver el programa</a></div>
+  </div>
+  <div class="ventana" role="img" aria-label="Pantalla de inicio de Lumbra con la película inventada Faro Norte y una fila de carteles">
+    <div class="app" aria-hidden="true">
+      <svg class="fondo"><use href="#escena-faro"/></svg>
+      <div class="lado" id="lado"></div>
+      <div class="pantalla">
+        <b class="grande">Faro Norte</b>
+        <p class="ano">2026</p>
+        <p class="sinopsis">La última farera de la costa recibe cada noche la misma señal desde un barco que se hundió en 1961.</p>
+        <div class="ordenes"><span>▶&ensp;Reproducir</span><span>Elegir fuente</span></div>
+        <p class="fila">Seguir viendo</p>
+        <div class="carteles" data-c="faro nado orbita cabra siesta maletas"></div>
+        <p class="fila">Recién añadido</p>
+        <div class="carteles" data-c="telesilla siesta maletas faro orbita nado"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<main>
+<section class="idiomas" id="funciones" aria-label="Castellano y latino">
+  <fieldset class="voces"><legend class="oculto">Elige el doblaje</legend>
+    <label><input type="radio" name="voz" value="cas" checked>Castellano</label>
+    <label><input type="radio" name="voz" value="lat">Latino</label>
+  </fieldset>
+  <figure class="escena"><svg viewBox="0 0 800 450" role="img" aria-label="Dos personas en un coche con tres maletas en el techo, al atardecer"><use href="#escena-coche"/></svg><p id="frase" aria-live="polite"></p></figure>
+  <div class="reparto">
+    <h2>Tu doblaje va primero. El otro no se cuela.</h2>
+    <p>Pulsa una de las dos palabras. Lumbra lee el nombre de cada fuente y, si no lo aclara, no lo adivina.</p>
+    <ul id="fuentes"></ul>
+  </div>
+</section>
+
+<section class="corte" id="corte" aria-labelledby="corte-t">
+  <div class="video" aria-hidden="true"><svg><use href="#escena-faro"/></svg><div class="busca">Cambiando de fuente</div></div>
+  <div class="mando">
+    <h2 id="corte-t">Corta la fuente. La película sigue.</h2>
+    <p id="reloj" role="timer" aria-live="off">0:47:12</p>
+    <p id="parte" aria-live="polite"></p>
+    <div><button class="boton" id="cortar">Cortar la fuente</button><button class="boton linea" id="pausa">Pausa</button></div>
+  </div>
+  <div class="cintas" id="cintas"></div>
+</section>
+
+<section class="programa" aria-labelledby="programa-t">
+  <h2 id="programa-t">Lo que hace antes, durante y después</h2>
+
+  <div class="pase"><h3>Antes de empezar</h3><div class="celdas">
+    <article class="celda campo c8" style="background:var(--brasa)">
+      <h4>Perfiles con PIN y modo infantil</h4>
+      <p>Cada uno tiene su biblioteca, su historial y sus ajustes. Lo que ve Nico no aparece en lo de la abuela.</p>
+      <div class="caras" id="caras"></div>
+    </article>
+    <article class="celda c4">
+      <p style="margin-bottom:16px">La aplicación entera, en siete idiomas:</p>
+      <ul class="lenguas"><li>Español de España</li><li>Español de Latinoamérica</li><li>Inglés</li><li>Portugués</li><li>Francés</li><li>Italiano</li><li>Alemán</li></ul>
+    </article>
+  </div></div>
+
+  <div class="pase"><h3>Mientras ves</h3><div class="celdas">
+    <article class="celda c7">
+      <h4>A la tele</h4><p>Envía el vídeo por DLNA o Chromecast. El móvil o el PC se quedan de mando.</p>
+      <div class="tele"><svg viewBox="0 0 700 300" aria-hidden="true"><path fill="#242027" d="M0 262h700v38H0z"/><path fill="#3a343e" d="M0 262h700v5H0z"/><path fill="#0b0a0c" stroke="#5b5260" stroke-width="5" d="M170 18h440v232H170z"/><svg x="180" y="28" width="420" height="212" viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice"><use href="#escena-coche"/></svg><path fill="#5b5260" d="M250 250h16l-10 14h-16zm264 0h16l10 14h-16z"/><rect x="42" y="112" width="86" height="160" rx="13" fill="#f6f1ec"/><rect x="49" y="120" width="72" height="144" rx="7" fill="#17151a"/><path fill="url(#g)" d="m72 168 32 20-32 20z"/><path fill="#ff7a3d" d="M58 236h34v5H58z"/><path fill="#6b626e" d="M92 236h20v5H92z"/></svg></div>
+    </article>
+    <article class="celda c5">
+      <h4>Ventana flotante</h4><p>El vídeo se queda en una esquina mientras haces otra cosa.</p>
+      <div class="flota" aria-hidden="true"><i></i><i></i><i></i><svg viewBox="0 0 800 450"><use href="#escena-faro"/></svg></div>
+    </article>
+    <article class="celda c12 cabeza"><div><h4>Saltar la cabecera</h4><p>Un botón cuando empieza la sintonía. En episodios, también al llegar los créditos.</p></div><span class="saltar" aria-hidden="true">Saltar cabecera</span></article>
+  </div></div>
+
+  <div class="pase"><h3>Antes de que acabe</h3><div class="celdas">
+    <article class="celda c12 sigue"><div><h4>El siguiente episodio ya está preparado</h4><p>Lumbra busca su fuente mientras terminas el actual. Y cuando sale uno nuevo de una serie que sigues, te avisa.</p></div>
+      <svg viewBox="0 0 440 250" preserveAspectRatio="xMaxYMax slice" aria-hidden="true"><use href="#nado" width="440" height="660" y="-205"/><path fill="#0b0a0c" d="M60 150h380v100H60z"/><text class="t" x="82" y="190" font-size="22" fill="#f6f1ec">Invierno a nado, episodio 4</text><text class="t" style="font-weight:500" x="82" y="220" font-size="18" fill="#ffb454">Listo para seguir</text></svg></article>
+  </div></div>
+
+  <div class="pase"><h3>Sin conexión</h3><div class="celdas">
+    <article class="celda c5"><h4>Descargas</h4><p>Se pausan, continúan y se ven sin red.</p></article>
+    <article class="celda c7"><ul class="bajadas" aria-label="Ejemplo de cola de descargas"><li style="--v:100%">La siesta de Olmo <span>Lista</span><i></i></li><li style="--v:62%">Órbita baja <span>62 %</span><i></i></li><li style="--v:18%">Telesilla 14 <span>En pausa</span><i></i></li></ul></article>
+  </div></div>
+
+  <div class="pase"><h3>Al cambiar de aparato</h3><div class="celdas">
+    <article class="celda campo c12 pasar"><div><h4>Del PC al móvil con un código QR</h4><p>Perfiles, addons y ajustes pasan por tu red local. Sin cuenta y sin escribirlo todo otra vez.</p></div>
+      <svg class="qr" id="qr" viewBox="0 0 25 25" shape-rendering="crispEdges" aria-hidden="true"></svg>
+      <div class="movil" aria-hidden="true"><svg class="fondo"><use href="#escena-coche"/></svg><div><b>Tres maletas</b><em>▶&ensp;Ver ficha</em><span class="carteles" data-c="maletas cabra orbita"></span></div></div>
+    </article>
+  </div></div>
+
+  <div class="pase"><h3>Siempre</h3><div class="celdas">
+    <article class="celda c5"><h4>Nativo de verdad</h4><p>Escrito en Rust, sin un navegador dentro. El vídeo lo mueve libmpv, con decodificación por hardware.</p></article>
+    <article class="celda c7"><h4>Tus claves no salen en claro</h4><p>En el aparato van al almacén de claves del sistema. Si usas una cuenta, addons y claves se cifran antes de salir y el servidor no puede leerlos.</p></article>
+  </div></div>
+</section>
+
+<section class="precios" id="precios" aria-labelledby="precios-t">
+  <header><h2 id="precios-t">Taquilla</h2>
+    <fieldset class="cobro"><legend class="oculto">Forma de pago de Plus y Familia</legend>
+      <label><input type="radio" name="cobro" value="mes">Al mes</label><label><input type="radio" name="cobro" value="ano" checked>Al año</label>
+    </fieldset></header>
+  <div class="taquilla">
+    <article class="boleto general"><div class="cuerpo"><p class="cifra">0 €</p><h3>Lumbra</h3><p>La aplicación entera, con descargas y envío a la tele. Sin cuenta y con el código abierto.</p><a class="boton" href="#descargas">Descargar</a></div>
+      <div class="resguardo" aria-hidden="true"><svg viewBox="30 70 150 170" preserveAspectRatio="xMidYMid slice"><use href="#cabra" width="200" height="300"/></svg></div></article>
+    <article class="boleto plus"><div class="cuerpo"><h3>Plus</h3><p>Una cuenta para llevar perfiles, biblioteca, historial y ajustes de un aparato a otro, también fuera de casa. Addons y claves viajan cifrados.</p><p class="cifra" data-plan="plus"></p><p class="cada" data-nota="plus"></p></div>
+      <div class="resguardo"><span class="aun">Próximamente</span><a class="boton" href="#contacto" data-asunto="plus">Preguntar por Plus</a></div></article>
+    <article class="boleto familia"><div class="cuerpo"><h3>Familia</h3><p>Lo mismo que Plus para cinco personas, cada una con su propia cuenta.</p><div><p class="cifra" data-plan="familia"></p><p class="cada" style="margin-top:16px" data-nota="familia"></p></div><div class="pie-boleto"><span class="aun">Próximamente</span><a class="boton" href="#contacto" data-asunto="familia">Preguntar por Familia</a></div></div>
+      <ul class="resguardo" id="butacas" aria-label="Cinco cuentas"></ul></article>
+  </div>
+  <p style="margin-top:28px;max-width:42em;font-weight:600">Plus y Familia aún no están a la venta. Los precios son los previstos y hoy no se puede pagar nada.</p>
+</section>
+
+<section class="preguntas" id="preguntas" aria-labelledby="preguntas-t">
+  <div class="apuntador"><svg aria-hidden="true"><use href="#telon"/></svg><h2 id="preguntas-t">Pregunta al apunta&shy;dor</h2></div>
+  <div class="lista">
+    <details open><summary>¿Lumbra trae películas?</summary><p>No. Lumbra no incluye ni aloja contenido: reproduce lo que le den los addons, plugins y servicios que tú añadas. Usa solo fuentes a las que tengas derecho.</p></details>
+    <details><summary>¿Cómo sabe si es castellano o latino?</summary><p>Por el nombre de la fuente y de sus pistas. Si quieres más seguridad, descarga el modelo de voz opcional: escucha el audio en tu propio aparato y no lo envía a ningún sitio. Lo que no queda claro se marca como español sin aclarar.</p></details>
+    <details><summary>¿Y si no queda otra fuente en mi idioma?</summary><p>El cambio automático solo usa fuentes del mismo idioma. Si se acaban, no te pone otro doblaje por su cuenta: eliges tú.</p></details>
+    <details><summary>¿Necesito una cuenta?</summary><p>No. Todo lo que ves en el programa funciona sin ella, incluido el paso del PC al móvil. La cuenta sirve para mantener varios aparatos al día.</p></details>
+    <details><summary>¿Qué puede ver el servidor si uso una cuenta?</summary><p>Tu correo, perfiles, biblioteca, historial y ajustes. Los addons y las claves le llegan cifrados, y la contraseña no se envía.</p></details>
+    <details><summary>¿Con qué servicios debrid funciona?</summary><p>Con Real-Debrid, TorBox, Premiumize y AllDebrid.</p></details>
+    <details><summary>¿Cuándo salen Plus y Familia?</summary><p>Todavía no hay fecha. Si te interesan, escribe desde el formulario de contacto.</p></details>
+  </div>
+</section>
+
+<section class="contacto" id="contacto" aria-labelledby="contacto-t">
+  <h2 id="contacto-t">Escribe a quien la hace</h2>
+  <form id="formulario">
+    <label for="asunto">Asunto<select id="asunto">
+      <option value="duda">Tengo una duda</option><option value="fallo">Algo no funciona</option><option value="idea">Propongo una mejora</option><option value="plus">Me interesa Plus</option><option value="familia">Me interesa Familia</option></select></label>
+    <label for="mensaje">Mensaje<textarea id="mensaje" rows="4" maxlength="4000" required></textarea></label>
+    <button class="boton">Abrir el aviso en GitHub</button>
+  </form>
+  <aside class="publico"><b>Lo que escribas será público</b><p>El botón abre GitHub con el aviso ya relleno; allí lo revisas y lo envías con tu cuenta. No pongas claves, contraseñas ni direcciones de tus addons.</p></aside>
+</section>
+
+<section class="descargas" id="descargas" aria-labelledby="descargas-t">
+  <h2 id="descargas-t" style="padding:0 var(--m) 20px">Llévatela</h2>
+  <p>Gratis y con el código a la vista. Los dos enlaces llevan a la última versión publicada en GitHub.</p>
+  <a data-url="descarga"><strong>Windows</strong><span>Descargar el instalador</span></a>
+  <a data-url="descarga"><strong>Android</strong><span>Descargar el APK</span></a>
+</section>
+</main>
+
+<footer>
+  <p>Lumbra no incluye ni aloja contenido. Usa solo fuentes a las que tengas derecho.</p>
+  <ul><li><a data-url="codigo">Código fuente</a></li><li><a data-url="licencia">Licencia GPL-3.0</a></li><li><a href="#contacto">Contacto</a></li></ul>
+  <small>Las películas, series y carteles de esta página son inventados.</small>
+</footer>
+
+<script>
+{
+const CONFIG = {
+  descarga: 'https://github.com/xrndev/LumbraDesktop/releases/latest',
+  codigo: 'https://github.com/xrndev/LumbraDesktop',
+  licencia: 'https://www.gnu.org/licenses/gpl-3.0.html',
+  avisos: 'https://github.com/xrndev/LumbraDesktop/issues/new',
+  precios: { plus: { mes: 2.99, ano: 24 }, familia: { mes: 4.99, ano: 39 } },
+};
+const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
+const quieto = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+$$('[data-url]').forEach(a => a.href = CONFIG[a.dataset.url]);
+$$('nav a').forEach(a => a.onclick = () => { if ($('#menu').matches(':popover-open')) $('#menu').hidePopover() });
+
+// Interfaz dibujada
+const TITULOS = { faro: 'Faro Norte', nado: 'Invierno a nado', orbita: 'Órbita baja', cabra: 'Las cabras del alcalde', siesta: 'La siesta de Olmo', maletas: 'Tres maletas', telesilla: 'Telesilla 14' };
+$$('[data-c]').forEach((f, n) => f.innerHTML = f.dataset.c.split(' ').map((c, i) =>
+  `<figure class="${n || i ? '' : 'foco'}"><svg viewBox="0 0 200 300"><use href="#${c}"/></svg><figcaption>${TITULOS[c].length > 17 ? TITULOS[c].slice(0, 15) + '…' : TITULOS[c]}</figcaption></figure>`).join(''));
+const ICONOS = [
+  ['Inicio', 'M3 11 12 3l9 8v10h-6v-6H9v6H3z'],
+  ['Explorar', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2.500a7.500 7.500 0 1 1 0 15 7.500 7.500 0 0 1 0-15zM16.500 7.500l-3 6-6 3 3-6z'],
+  ['Buscar', 'M10 3a7 7 0 1 0 4 12.700l5.300 5.300 1.700-1.700-5.300-5.300A7 7 0 0 0 10 3zm0 2.500a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9z'],
+  ['Biblioteca', 'M6 3h12v18l-6-5-6 5z'],
+  ['Descargas', 'M11 3h2v9l4-4 1.500 1.500L12 16 5.500 9.500 7 8l4 4zM4 19h16v2H4z'],
+  ['Addons', 'M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm13 0h2v3h3v2h-3v3h-2v-3h-3v-2h3z'],
+  ['Ajustes', 'M3 7h11V4l5 4-5 4V9H3zm18 8v2H10v3l-5-4 5-4v3z'],
+  ['Perfiles', 'M12 3a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9zM4 21c0-10 16-10 16 0z'],
+];
+$('#lado').innerHTML = '<svg class="logo"><use href="#logo"/></svg>' + ICONOS.map(([n, d], i) =>
+  `<span class="${i ? '' : 'ya'}"><svg viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="${d}"/></svg>${n}</span>`).join('');
+
+// Castellano o latino
+const FRASES = { cas: '¡Coged las maletas y subid al coche, que llegamos tarde!', lat: '¡Agarren las maletas y súbanse al carro, que llegamos tarde!' };
+const VOCES = { cas: 'Castellano', duda: 'Español sin aclarar', lat: 'Latino' };
+const FUENTES = [
+  ['cas', 'Tres.Maletas.2026.1080p.|Castellano|.mkv'], ['lat', 'Tres Maletas 2160p [|LATAM|]'], ['cas', 'Tres.Maletas.1080p.|CAST|.DDP5.1'],
+  ['duda', 'Tres Maletas 1080p |Spanish|'], ['lat', 'Tres.Maletas.720p.|Latino|.mkv'], ['cas', 'Tres Maletas 720p |European Spanish|'], ['lat', 'Tres.Maletas.1080p.|LAT|.AAC'],
+];
+const ordenar = voz => {
+  const otra = voz === 'cas' ? 'lat' : 'cas';
+  $('#frase').textContent = FRASES[voz];
+  $('#fuentes').innerHTML = [voz, 'duda', otra].map(v => {
+    const tono = v === voz ? 'si' : v === otra ? 'fuera' : '';
+    return `<li class="grupo ${tono}" style="view-transition-name:g-${v}">${VOCES[v]}${v === otra ? ', al final' : ''}</li>` + FUENTES.map(([idioma, nombre], i) => {
+      const [a, b, c] = nombre.split('|');
+      return idioma === v ? `<li class="nombre ${tono}" style="view-transition-name:f-${i}">${a}<mark>${b}</mark>${c}</li>` : '';
+    }).join('');
+  }).join('');
+};
+$$('[name=voz]').forEach(r => r.onchange = () => document.startViewTransition && !quieto ? document.startViewTransition(() => ordenar(r.value)) : ordenar(r.value));
+ordenar($('[name=voz]:checked').value);
+
+// Corte de fuente: la siguiente cinta empieza donde se rompe la anterior
+const VENTANA = 60, INICIO = 2820;
+const hora = t => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+let t, cintas, activa, anda = !quieto, buscando = false;
+const pintar = () => {
+  const x = s => (s - INICIO) / VENTANA * 100;
+  $('#reloj').textContent = hora(t);
+  $('#cintas').innerHTML = cintas.map((c, i) => {
+    const fin = c.hasta ?? t;
+    const tramo = c.desde == null ? '' : `<div class="tramo ${c.hasta ? 'rota' : ''}" style="left:${x(c.desde)}%;width:${x(fin) - x(c.desde)}%"></div>`;
+    const estado = c.latina ? 'no entra sola' : c.hasta ? `cortada en ${hora(c.hasta)}` : i === activa ? 'sonando' : 'en espera';
+    return `<div class="cinta ${c.latina ? 'latina' : ''}"><div class="via">${tramo}<div class="aguja" style="left:${x(t)}%"></div></div><span>Fuente ${i + 1}, ${c.latina ? 'latino' : 'castellano'}<small>${estado}</small></span></div>`;
+  }).join('');
+};
+const empezar = () => {
+  t = INICIO + 12; activa = 0;
+  cintas = [{ desde: INICIO }, {}, { latina: true }, {}];
+  $('#cortar').textContent = 'Cortar la fuente';
+  $('#parte').textContent = 'Suena la fuente 1, en castellano. Córtala cuando quieras.';
+  pintar();
+};
+$('#cortar').onclick = () => {
+  if (buscando) return;
+  if (activa < 0) return empezar();
+  const vieja = activa;
+  cintas[vieja].hasta = t;
+  activa = cintas.findIndex(c => c.desde == null && !c.latina);
+  if (activa < 0) {
+    $('#parte').textContent = 'No quedan más fuentes en castellano. La latina no entra sola: eso lo decides tú.';
+    $('#cortar').textContent = 'Volver a empezar';
+    return pintar();
+  }
+  buscando = true; $('#corte').classList.add('buscando'); pintar();
+  setTimeout(() => {
+    cintas[activa].desde = t; buscando = false; $('#corte').classList.remove('buscando');
+    $('#parte').textContent = `La fuente ${vieja + 1} se cortó en ${hora(t)}. La ${activa + 1}, también en castellano, sigue en ${hora(t)}.`;
+    pintar();
+  }, 700);
+};
+const rotular = () => $('#pausa').textContent = anda ? 'Pausa' : 'Seguir';
+$('#pausa').onclick = () => { anda = !anda; rotular() };
+setInterval(() => {
+  if (!anda || buscando || activa < 0) return;
+  if (++t > INICIO + VENTANA) return empezar();
+  pintar();
+}, 1000);
+rotular(); empezar();
+
+// Perfiles y cuentas
+$('#caras').innerHTML = [['ana', 'Ana'], ['beto', 'Beto, con PIN'], ['iaia', 'Abuela'], ['nico', 'Nico, infantil']].map(([c, n]) => `<figure><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#${c}"/></svg><figcaption>${n}</figcaption></figure>`).join('');
+$('#butacas').innerHTML = ['ana', 'beto', 'iaia', 'nico', 'noa'].map(c => `<li><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#${c}"/></svg>Una cuenta</li>`).join('');
+
+// Código QR de adorno: no lleva a ningún sitio
+const ojo = (x, y) => `M${x} ${y}h7v7h-7zM${x + 1} ${y + 1}v5h5v-5zM${x + 2} ${y + 2}h3v3h-3z`;
+let puntos = '', azar = 7;
+for (let y = 0; y < 25; y++) for (let x = 0; x < 25; x++) {
+  azar = azar * 16807 % 2147483647;
+  const esquina = x < 8 && y < 8 || x > 16 && y < 8 || x < 8 && y > 16;
+  if (!esquina && azar % 100 < 48) puntos += `M${x} ${y}h1v1h-1z`;
+}
+$('#qr').innerHTML = `<path fill="#1b0d06" fill-rule="evenodd" d="${ojo(0, 0) + ojo(18, 0) + ojo(0, 18) + puntos}"/>`;
+
+// Precios
+const euros = n => n.toLocaleString('es-ES', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + ' €';
+const cobrar = () => {
+  const modo = $('[name=cobro]:checked').value;
+  for (const [plan, p] of Object.entries(CONFIG.precios)) {
+    $(`[data-plan=${plan}]`).textContent = euros(p[modo]);
+    $(`[data-nota=${plan}]`).textContent = modo === 'ano' ? `al año, sale a ${euros(p.ano / 12)} al mes` : `al mes, ${euros(p.mes * 12)} en un año`;
+  }
+};
+$$('[name=cobro]').forEach(r => r.onchange = cobrar);
+cobrar();
+
+// Contacto
+$$('[data-asunto]').forEach(a => a.addEventListener('click', () => $('#asunto').value = a.dataset.asunto));
+$('#formulario').onsubmit = e => {
+  e.preventDefault();
+  const q = new URLSearchParams({ title: $('#asunto').selectedOptions[0].text, body: $('#mensaje').value.trim() });
+  window.open(`${CONFIG.avisos}?${q}`, '_blank', 'noopener');
+};
+}
+</script>
+</body>
+</html>

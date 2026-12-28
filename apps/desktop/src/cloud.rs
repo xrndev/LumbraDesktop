@@ -69,7 +69,7 @@ impl App {
                     SharedString::default()
                 }
                 Err(Error::Unauthorized) => { a.forget_session(); a.say(t.get_account_lost()); t.get_account_lost() }
-                Err(e) => { eprintln!("cuenta: {e}"); a.account_error(&e) }
+                Err(e) => { note!("cuenta: {e}"); a.account_error(&e) }
             };
             *a.cloud.trouble.borrow_mut() = trouble;
             if a.page() == Page::Settings { a.show_settings() }
@@ -121,7 +121,7 @@ impl App {
             Key::Password => self.open_account(step::PASSWORD),
             Key::Delete => self.open_account(step::DELETE),
             Key::Logout => {
-                if let (Some(c), Some((token, _))) = (self.client(), session()) { self.task(async move { c.logout(&token).await }, |_, r| if let Err(e) = r { eprintln!("salir: {e}") }) }
+                if let (Some(c), Some((token, _))) = (self.client(), session()) { self.task(async move { c.logout(&token).await }, |_, r| if let Err(e) = r { note!("salir: {e}") }) }
                 self.forget_session();
             }
             _ => {}

@@ -4,10 +4,11 @@ import { HomePage, BrowsePage, SearchPage, LibraryPage, DetailsPage, SourcesPage
 import { PlayerPage } from "player.slint";
 import { TouchShell, MenuPanel } from "touch.slint";
 import { TouchPlayer } from "touchplayer.slint";
+import { WelcomePage } from "welcome.slint";
 import { ListsPanel } from "lists.slint";
-import { OptionsPanel, ServicesPanel, PinPanel, CastPanel, AccountPanel, CardPanel } from "panels.slint";
-import { Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Account, Str, Downloads, Cast, CardMenu } from "backend.slint";
-export { Theme, Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Account, Str, Downloads, Cast, CardMenu }
+import { OptionsPanel, ServicesPanel, PinPanel, CastPanel, AccountPanel, CardPanel, PairPanel, ReportPanel } from "panels.slint";
+import { Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Account, Str, Downloads, Cast, CardMenu, Report, Pair, Welcome } from "backend.slint";
+export { Theme, Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Account, Str, Downloads, Cast, CardMenu, Report, Pair, Welcome }
 
 component NavBar inherits Rectangle {
     property <bool> open: Ui.nav;
@@ -98,6 +99,9 @@ export component AppWindow inherits Window {
         }
         if Ui.touch && Ui.page == Page.player: TouchPlayer { top: root.safe-area-insets.top; bottom: root.safe-area-insets.bottom; left: root.safe-area-insets.left; right: root.safe-area-insets.right; }
         // Los paneles se quedan por encima del teclado del móvil.
+        if Welcome.open: WelcomePage { y: 0; height: root.height - root.virtual-keyboard-size.height; top: root.safe-area-insets.top; bottom: root.safe-area-insets.bottom; }
+        if Report.open: ReportPanel { }
+        if Pair.open: PairPanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
         if Lists.open: ListsPanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
         if CardMenu.open && !Ui.touch: CardPanel { }
         if CardMenu.open && Ui.touch: MenuPanel { bottom: root.safe-area-insets.bottom; }
@@ -108,9 +112,9 @@ export component AppWindow inherits Window {
         if Cast.open: CastPanel { }
     }
     Rectangle {
-        y: root.height - self.height - (Ui.touch ? root.safe-area-insets.bottom + 78px : 34px); width: min(toast.preferred-width + 52px, root.width - (Ui.touch ? 24px : 80px)); height: 50px; border-radius: 25px;
+        y: root.height - self.height - (Ui.touch ? root.safe-area-insets.bottom + 78px : 34px); width: min(toast.preferred-width + 52px, root.width - (Ui.touch ? 24px : 80px)); height: max(50px, toast.preferred-height + 26px); border-radius: 25px;
         background: Theme.raised; opacity: Ui.toast == "" ? 0 : 1; visible: self.opacity > 0;
         animate opacity { duration: Theme.smooth; }
-        toast := Text { width: min(self.preferred-width, parent.width - 40px); text: Ui.toast; color: Theme.text; font-size: 15px; font-weight: 600; overflow: elide; }
+        toast := Text { width: parent.width - 48px; height: self.preferred-height; wrap: word-wrap; horizontal-alignment: center; text: Ui.toast; color: Theme.text; font-size: 15px; font-weight: 600; }
     }
 }

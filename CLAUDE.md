@@ -9,9 +9,10 @@ Etapa actual: escritorio Windows terminado; Android y Fire TV empezados.
 - `crates/lumbra-mpv`: envoltorio de libmpv.
 - `apps/desktop`: aplicación completa, también para Android. `ui/` son las pantallas (`touch.slint` y `touchplayer.slint` para móviles; el resto, escritorio y teles) y `src/` el estado.
 - `apps/server`: cuentas y sincronización (axum y SQLite); se despliega con su `Dockerfile` y `compose.yml`.
-- `apps/android`: arranque en Android y, en `java/`, lo poco que exige Java (ventana flotante, brillo, volumen, controles externos y los servicios de descargas y de avisos, cada uno en su proceso). Se llama desde `device.rs`.
+- `apps/android`: arranque en Android y, en `java/`, lo poco que exige Java (ventana flotante, brillo, volumen, controles externos, lector de QR y los servicios de descargas y de avisos, cada uno en su proceso). Se llama desde `device.rs`.
+- `web/`: página de presentación, un solo HTML. Precios y enlaces están en `CONFIG`; los títulos y carteles son inventados.
 - `scripts/slint-gestos.patch`: arreglo de Slint que solo aplica `android.sh`, para que deslizar una fila no mueva la página. Rehacerlo al cambiar de versión de Slint.
-- `tools/addon-prueba`: addon local con fuentes inventadas y tele DLNA simulada (`tele.mjs`).
+- `tools/addon-prueba`: addon local con fuentes inventadas y tele DLNA simulada (`tele.mjs`). `FALLA=2` y `CORTA=2` estropean esas fuentes.
 
 ## Comandos
 - `sh scripts/check.sh`: errores de compilación.
@@ -25,6 +26,7 @@ Etapa actual: escritorio Windows terminado; Android y Fire TV empezados.
 - Castellano y latino no se mezclan ni se adivinan.
 - Biblioteca, historial y ajustes son de cada perfil; addons y claves debrid se comparten.
 - Un addon o plugin nunca abre ficheros locales: solo `begin` desde descargas o la línea de órdenes.
+- Los fallos se escriben con `note!`, no con `eprintln!`: así llegan al informe de errores, que pasa por `report::redact`.
 - Las claves van al almacén del sistema, nunca al repositorio ni a los plugins.
 - El servidor nunca ve la contraseña, los addons ni las claves: se cifran en el aparato.
 - La cola de descargas vive en la base de datos (`download::work`); la interfaz solo la escribe y la lee.
