@@ -107,7 +107,7 @@ impl App {
                     a.next_download();
                 });
                 self.offline.clock.start(TimerMode::Repeated, TICK, || crate::app::with(|a| a.tick_download()));
-            } else { self.offline.clock.stop() }
+            } else { self.offline.clock.stop(); crate::device::download(None) }
         }
         self.show_downloads();
     }
@@ -120,7 +120,14 @@ impl App {
             a.speed = if a.speed == 0.0 { now } else { a.speed * 0.7 + now * 0.3 };
             a.last = done;
         }
+        self.notify_download();
         if self.page() == Page::Downloads { self.show_downloads() }
+    }
+    fn notify_download(&self) {
+        let (id, done, total, speed) = match &*self.offline.active.borrow() { Some(a) => (a.id, a.progress.done.load(Relaxed), a.progress.total.load(Relaxed), a.speed), None => return };
+        let title = self.store.offline(None).unwrap_or_default().into_iter().find(|o| o.id == id).map(|o| o.title).unwrap_or_default();
+        let detail = format!("{} / {} · {:.1} MB/s", size(done), if total > 0 { size(total) } else { "?".into() }, speed / 1e6);
+        crate::device::download(Some((&title, &detail, if total > 0 { (done * 100 / total) as i32 } else { -1 })));
     }
     pub fn show_downloads(&self) {
         let t = self.ui.global::<Str>();

@@ -1,8 +1,9 @@
 //! Arranque de Lumbra en Android. Todo lo demás es la misma aplicación que en el escritorio.
 #![cfg(target_os = "android")]
 use slint::android::{AndroidApp, android_activity::WindowManagerFlags};
+use jni::objects::{JClass, JObject, JString};
 use jni::{jni_sig, jni_str};
-use lumbra_desktop::awake::Screen;
+use lumbra_desktop::device::{self, Device, Level, Screen};
 use slint::android::android_activity::ndk::configuration::{Touchscreen, UiModeType};
 use std::ffi::{c_int, c_void};
 
@@ -36,33 +37,75 @@ fn give_fonts(dir: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Gira la pantalla, esconde las barras del sistema o deja la aplicación por detrás. Va por el hilo principal de Java.
-fn set_screen(app: &AndroidApp, to: Screen) {
-    let inner = app.clone();
-    app.run_on_java_main_thread(Box::new(move || {
-        // SAFETY: la máquina Java y la actividad siguen vivas mientras lo esté `AndroidApp`.
-        let vm = unsafe { jni::JavaVM::from_raw(inner.vm_as_ptr().cast()) };
-        let done = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
-            let raw = inner.activity_as_ptr().cast();
-            // SAFETY: referencia global de la actividad, prestada durante la llamada; no se libera aquí.
-            let activity = unsafe { env.as_cast_raw::<jni::refs::Global<jni::objects::JObject>>(&raw)? };
-            let activity = activity.as_ref();
-            if to == Screen::Leave {
-                env.call_method(activity, jni_str!("moveTaskToBack"), jni_sig!("(Z)Z"), &[true.into()])?;
-                return Ok(());
-            }
+type Java<'a, 'b> = (&'a mut jni::Env<'b>, &'a JClass<'b>, &'a JObject<'b>);
+
+/// Llama a `java/app/lumbra/Movil.java` desde este hilo.
+fn java<R: Default>(app: &AndroidApp, f: impl for<'a, 'b> FnOnce(Java<'a, 'b>) -> jni::errors::Result<R>) -> R {
+    // SAFETY: la máquina Java y la actividad siguen vivas mientras lo esté `AndroidApp`.
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| -> jni::errors::Result<R> {
+        let raw = app.activity_as_ptr().cast();
+        // SAFETY: referencia global de la actividad, prestada durante la llamada; aquí solo se copia.
+        let activity = unsafe { env.as_cast_raw::<jni::refs::Global<JObject>>(&raw)? };
+        let activity = env.new_local_ref(activity.as_ref())?;
+        // Un hilo de Rust no encuentra las clases de la aplicación por su nombre: hay que pedirlas a su cargador.
+        let loader = env.call_method(&activity, jni_str!("getClassLoader"), jni_sig!("()Ljava/lang/ClassLoader;"), &[])?.l()?;
+        let name = JString::new(env, "app.lumbra.Movil")?;
+        let class = env.call_method(&loader, jni_str!("loadClass"), jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"), &[(&name).into()])?.l()?;
+        let class = env.cast_local::<JClass>(class)?;
+        f((env, &class, &activity))
+    }).unwrap_or_else(|e| { eprintln!("java: {e}"); R::default() })
+}
+
+struct Phone(AndroidApp);
+impl Phone {
+    /// Lo mismo, pero en el hilo principal de Java.
+    fn later(&self, f: impl for<'a, 'b> FnOnce(Java<'a, 'b>) -> jni::errors::Result<()> + Send + 'static) {
+        let app = self.0.clone();
+        self.0.run_on_java_main_thread(Box::new(move || java(&app, f)));
+    }
+}
+impl Device for Phone {
+    fn keep_on(&self, on: bool) {
+        let (keep, none) = (WindowManagerFlags::KEEP_SCREEN_ON, WindowManagerFlags::empty());
+        if on { self.0.set_window_flags(keep, none) } else { self.0.set_window_flags(none, keep) }
+    }
+    fn screen(&self, to: Screen) {
+        self.later(move |(env, class, activity)| {
             // SCREEN_ORIENTATION_USER, SENSOR_LANDSCAPE y SENSOR_PORTRAIT.
-            let turn: i32 = match to { Screen::Video { wide: true } => 6, Screen::Video { wide: false } => 7, _ => 2 };
-            env.call_method(activity, jni_str!("setRequestedOrientation"), jni_sig!("(I)V"), &[turn.into()])?;
-            // LAYOUT_STABLE | LAYOUT_HIDE_NAVIGATION | LAYOUT_FULLSCREEN, y para el vídeo HIDE_NAVIGATION | FULLSCREEN | IMMERSIVE_STICKY.
-            let bars: i32 = 0x700 | if matches!(to, Screen::Video { .. }) { 0x1006 } else { 0 };
-            let window = env.call_method(activity, jni_str!("getWindow"), jni_sig!("()Landroid/view/Window;"), &[])?.l()?;
-            let view = env.call_method(&window, jni_str!("getDecorView"), jni_sig!("()Landroid/view/View;"), &[])?.l()?;
-            env.call_method(&view, jni_str!("setSystemUiVisibility"), jni_sig!("(I)V"), &[bars.into()])?;
-            Ok(())
+            let (turn, video): (i32, bool) = match to {
+                Screen::Leave => return env.call_method(activity, jni_str!("moveTaskToBack"), jni_sig!("(Z)Z"), &[true.into()]).map(drop),
+                Screen::Video { wide } => (if wide { 6 } else { 7 }, true),
+                Screen::Free => (2, false),
+            };
+            env.call_static_method(class, jni_str!("pantalla"), jni_sig!("(Landroid/app/Activity;IZ)V"), &[activity.into(), turn.into(), video.into()]).map(drop)
         });
-        if let Err(e) = done { eprintln!("pantalla: {e}") }
-    }));
+    }
+    fn float(&self, auto: bool, now: bool, (w, h): (i32, i32)) {
+        self.later(move |(env, class, activity)| env.call_static_method(class, jni_str!("ventana"), jni_sig!("(Landroid/app/Activity;ZZII)V"), &[activity.into(), auto.into(), now.into(), w.into(), h.into()]).map(drop));
+    }
+    fn level(&self, what: Level) -> f32 {
+        java(&self.0, |(env, class, activity)| match what {
+            Level::Volume => env.call_static_method(class, jni_str!("volumen"), jni_sig!("(Landroid/content/Context;)F"), &[activity.into()])?.f(),
+            Level::Brightness => env.call_static_method(class, jni_str!("brillo"), jni_sig!("(Landroid/app/Activity;)F"), &[activity.into()])?.f(),
+        })
+    }
+    fn set_level(&self, what: Level, to: f32) {
+        self.later(move |(env, class, activity)| match what {
+            Level::Volume => env.call_static_method(class, jni_str!("ponVolumen"), jni_sig!("(Landroid/content/Context;F)V"), &[activity.into(), to.into()]).map(drop),
+            Level::Brightness => env.call_static_method(class, jni_str!("ponBrillo"), jni_sig!("(Landroid/app/Activity;F)V"), &[activity.into(), to.into()]).map(drop),
+        });
+    }
+    fn download(&self, now: Option<(&str, &str, i32)>) {
+        let now = now.map(|(t, d, p)| (t.to_string(), d.to_string(), p));
+        self.later(move |(env, class, activity)| {
+            let (title, detail, part) = match &now {
+                Some((t, d, p)) => (JString::new(env, t)?, JString::new(env, d)?, *p),
+                None => (JString::null(), JString::null(), 0),
+            };
+            env.call_static_method(class, jni_str!("descarga"), jni_sig!("(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;I)V"), &[activity.into(), (&title).into(), (&detail).into(), part.into()]).map(drop)
+        });
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -78,25 +121,19 @@ fn android_main(app: AndroidApp) {
         unsafe { std::env::set_var("LUMBRA_REGISTRO", format!("{d}/mpv.log")) }
     }
     if let Err(e) = give_java(&app) { eprintln!("sin decodificador del aparato: {e}") }
-    let window = app.clone();
-    let _ = lumbra_desktop::awake::HOOK.set(Box::new(move |on| {
-        let (keep, none) = (WindowManagerFlags::KEEP_SCREEN_ON, WindowManagerFlags::empty());
-        if on { window.set_window_flags(keep, none) } else { window.set_window_flags(none, keep) }
-    }));
     let config = app.config();
-    let touch = config.touchscreen() == Touchscreen::Finger && config.ui_mode_type() != UiModeType::Television;
-    lumbra_desktop::awake::TOUCH.store(touch, std::sync::atomic::Ordering::Relaxed);
-    if touch {
-        let window = app.clone();
-        let _ = lumbra_desktop::awake::SCREEN.set(Box::new(move |to| set_screen(&window, to)));
-        set_screen(&app, Screen::Free);
-    }
+    device::TOUCH.store(config.touchscreen() == Touchscreen::Finger && config.ui_mode_type() != UiModeType::Television, std::sync::atomic::Ordering::Relaxed);
+    let _ = device::DEVICE.set(Box::new(Phone(app.clone())));
+    device::screen(Screen::Free);
     if let Err(e) = slint::android::init(app) { eprintln!("sin pantalla: {e}"); return }
     // Para pruebas: un vídeo dejado en la carpeta privada se abre al empezar.
     let test = std::env::var("LUMBRA_DATA").ok().filter(|_| cfg!(feature = "prueba")).map(|d| format!("{d}/prueba.mkv")).filter(|p| std::path::Path::new(p).is_file());
     // O la dirección escrita en `prueba.txt`.
     let test = test.or_else(|| std::env::var("LUMBRA_DATA").ok().filter(|_| cfg!(feature = "prueba")).and_then(|d| std::fs::read_to_string(format!("{d}/prueba.txt")).ok()).map(|s| s.trim().to_string()));
     if let Err(e) = lumbra_desktop::run(test) { eprintln!("{e}") }
+    device::download(None);
+    // Android puede reabrir la aplicación en el mismo proceso, y la interfaz solo se prepara una vez.
+    std::process::exit(0);
 }
 
 /// `std::__hash_memory` de libc++: la Skia ya compilada la pide y el NDK aún no la trae.

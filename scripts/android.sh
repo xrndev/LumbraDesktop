@@ -8,6 +8,10 @@ AAR="$OUT/descargas/libmpv-1.1.0.aar"; mkdir -p "$OUT/descargas"
 echo "20fd972e70d8e73bf8900d911f3ae0eeae354606baeb0fe58caa1a6380e196aa  $AAR" | sha256sum -c --quiet || exit 1
 # El sustituto de rquickjs-sys no debe quedar escrito en Cargo.lock.
 cp Cargo.lock "$OUT/Cargo.lock.antes"
+# Slint deja que la página robe el gesto a una fila que se mueve de lado: se compila con el arreglo.
+FROM=$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/i-slint-core-1.19.1 | head -1)
+[ -d "$OUT/i-slint-core" ] || { cp -r "$FROM" "$OUT/i-slint-core.a" && patch -s -p1 -d "$OUT/i-slint-core.a" < scripts/slint-gestos.patch && mv "$OUT/i-slint-core.a" "$OUT/i-slint-core" || exit 1; }
+CARGO_ANDROID="$CARGO_ANDROID --config patch.crates-io.i-slint-core.path=\"$(cygpath -m "$PWD")/$OUT/i-slint-core\""
 FEATURES=; [ "$PROFILE" = rapido ] && FEATURES="--features prueba"
 cargo build -p lumbra-android $FEATURES --profile "$PROFILE" $CARGO_ANDROID --message-format short 2>&1 | grep -E "error|warning|Finished"
 cp "$OUT/Cargo.lock.antes" Cargo.lock
@@ -18,7 +22,11 @@ DIR="$OUT/apk-$ABI"; mkdir -p "$DIR/lib/$ABI"
 unzip -qoj "$AAR" "jni/$ABI/*" -x "jni/$ABI/libplayer.so" -d "$DIR/lib/$ABI"
 "$TOOLS/aapt2.exe" compile --dir apps/android/res -o "$DIR/res.zip" || exit 1
 "$TOOLS/aapt2.exe" link -o "$DIR/base.apk" -I "$JAR" --manifest apps/android/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 35 --version-name "$VERSION" --version-code "$CODE" "$DIR/res.zip" || exit 1
-(cd "$DIR" && "${JAVA_HOME:+$JAVA_HOME/bin/}jar" uf base.apk lib) || exit 1
+# El poco Java que hace falta: ventana flotante, brillo y aviso de descargas.
+rm -rf "$DIR/clases"; mkdir -p "$DIR/clases"
+"${JAVA_HOME:+$JAVA_HOME/bin/}javac" -nowarn --release 11 -encoding UTF-8 -cp "$JAR" -d "$DIR/clases" apps/android/java/app/lumbra/*.java 2>&1 | grep -v "^Note"
+"${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$TOOLS/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$JAR" --output "$DIR" "$DIR"/clases/app/lumbra/*.class || exit 1
+(cd "$DIR" && "${JAVA_HOME:+$JAVA_HOME/bin/}jar" uf base.apk lib classes.dex) || exit 1
 "$TOOLS/zipalign.exe" -f -P 16 4 "$DIR/base.apk" "$DIR/alineado.apk" || exit 1
 KEY="$OUT/pruebas.keystore"
 [ -f "$KEY" ] || "${JAVA_HOME:+$JAVA_HOME/bin/}keytool" -genkeypair -keystore "$KEY" -storepass android -alias pruebas -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Lumbra >/dev/null 2>&1

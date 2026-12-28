@@ -120,6 +120,12 @@ impl App {
     }
 
     // ---- Ventana flotante ----
+    /// En el móvil la pone Android: `now`, ya; si no, queda preparada para cuando se salga con el vídeo en marcha.
+    pub fn float_window(&self, now: bool) {
+        let size = |k: &str| self.player.get(k).and_then(|v| v.parse().ok()).unwrap_or(0);
+        let playing = self.page() == Page::Player && !self.casting() && !self.ui.global::<Playback>().get_paused();
+        crate::device::float(playing, now, (size("dwidth"), size("dheight")));
+    }
     pub fn float(&self) {
         let u = self.ui.global::<Ui>();
         let on = !u.get_floating();
@@ -202,8 +208,8 @@ impl App {
         *self.waiting.borrow_mut() = Some(url.into());
         { let st = &mut *self.st.borrow_mut(); for s in [&mut st.home, &mut st.search, &mut st.library, &mut st.browse] { s.release() } }
         self.show(Page::Player);
-        crate::awake::set(true);
-        crate::awake::screen(crate::awake::Screen::Video { wide: true });
+        crate::device::set(true);
+        crate::device::screen(crate::device::Screen::Video { wide: true });
         self.eye.reset();
         self.show_fit();
         self.fitting.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(400), || if let Some(a) = crate::app::app() { a.refit() });
@@ -239,7 +245,7 @@ impl App {
     pub fn on_player(self: &Rc<Self>, event: Event) {
         let g = self.ui.global::<Playback>();
         match event {
-            Event::FileLoaded => { g.set_buffering(false); self.learn_spanish(); self.choose_tracks(); self.show_tweaks(); self.find_segments() }
+            Event::FileLoaded => { g.set_buffering(false); self.float_window(false); self.learn_spanish(); self.choose_tracks(); self.show_tweaks(); self.find_segments() }
             Event::TracksChanged => self.show_tracks(),
             Event::Position(t) => {
                 g.set_position(t as f32);
@@ -254,7 +260,7 @@ impl App {
                 g.set_duration_text(clock(d).into());
                 if let Some(p) = &mut self.st.borrow_mut().playing { p.duration = d }
             }
-            Event::Paused(p) => { g.set_paused(p); crate::awake::set(!p && self.page() == Page::Player); if p { self.save_position() } }
+            Event::Paused(p) => { g.set_paused(p); crate::device::set(!p && self.page() == Page::Player); self.float_window(false); if p { self.save_position() } }
             Event::Buffering(b) => g.set_buffering(b),
             Event::EndFile { finished, error } => {
                 if self.page() != Page::Player || !(finished || error.is_some()) { return }
@@ -468,8 +474,9 @@ impl App {
     }
     pub fn close_player(self: &Rc<Self>) {
         self.waiting.take();
-        crate::awake::set(false);
-        crate::awake::screen(crate::awake::Screen::Free);
+        crate::device::set(false);
+        crate::device::screen(crate::device::Screen::Free);
+        crate::device::float(false, false, (16, 9));
         self.fitting.stop();
         self.save_position();
         self.leave_tv(false);

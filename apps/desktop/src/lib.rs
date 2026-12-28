@@ -7,7 +7,7 @@ mod files;
 mod fit;
 mod gl;
 #[doc(hidden)]
-pub mod awake;
+pub mod device;
 #[cfg(feature = "guion")]
 mod guion;
 mod images;
@@ -33,7 +33,7 @@ pub fn run(target: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(4).thread_name("lumbra").enable_all().build()?;
     let ui = AppWindow::new()?;
     ui.global::<Ui>().set_mobile(cfg!(target_os = "android"));
-    ui.global::<Ui>().set_touch(awake::touch());
+    ui.global::<Ui>().set_touch(device::touch());
     let app = app::App::start(ui.clone_strong(), runtime.handle().clone())?;
 
     let renderer: Rc<RefCell<Option<Renderer>>> = Rc::default();

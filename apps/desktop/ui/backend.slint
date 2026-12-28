@@ -37,6 +37,11 @@ export global Ui {
     callback enter(Page);
     // Gira la pantalla del reproductor: de lado o en vertical.
     callback turn(bool);
+    // Sigue el vídeo en una ventana pequeña sobre las demás aplicaciones.
+    callback shrink();
+    // Brillo (1) y volumen (2), de 0 a 1.
+    callback level(int) -> float;
+    callback set-level(int, float);
     callback float();
     callback go(Page);
     callback back();
@@ -59,7 +64,11 @@ export global Catalog {
     callback seen(Page, int, int, int);
     // Pantallas para el dedo: por dónde va cada una, qué filas se ven y qué fila se ha movido de lado.
     in-out property <length> home-pos;
+    // Alto de cada fila del inicio, para no mover lo que se ve cuando llega otra por encima.
+    in-out property <length> home-rail;
     in-out property <length> search-pos;
+    // Carátula mantenida pulsada.
+    callback hold(Page, int, int);
     in-out property <length> library-pos;
     callback view(Page, int, int, int);
     callback pan(Page, int, int);
@@ -87,6 +96,15 @@ export global Browse {
     in property <int> current;
     callback pick(int);
     callback choose(int);
+}
+
+// Opciones de una carátula.
+export global CardMenu {
+    in-out property <bool> open;
+    in property <string> title;
+    in property <image> image;
+    in property <[Action]> actions;
+    callback pick(string);
 }
 
 // Plataformas del inicio.
@@ -218,6 +236,8 @@ export global Config {
     callback toggle-addon(int);
     callback remove-addon(int);
     callback change(int, int);
+    // Enseña todas las opciones para elegir una.
+    callback options(int);
     callback set-text(int, string);
 }
 
@@ -241,6 +261,13 @@ export global Str {
     out property <string> queued: @tr("En espera");
     out property <string> connecting: @tr("Conectando con la tele…");
     out property <string> tv-lost: @tr("Se ha perdido la conexión con la tele");
+    out property <string> open-card: @tr("Ver ficha");
+    out property <string> forget: @tr("Quitar de Seguir viendo");
+    out property <string> unmark: @tr("Marcar como no vista");
+    out property <string> episode-seen: @tr("Marcar el episodio como visto");
+    out property <string> keep: @tr("Guardar en la biblioteca");
+    out property <string> unkeep: @tr("Quitar de la biblioteca");
+    out property <string> unlist: @tr("Quitar de la lista");
     out property <string> fit: @tr("Tamaño de la imagen");
     out property <string> fit-auto: @tr("Automático");
     out property <string> fit-fill: @tr("Rellenar");

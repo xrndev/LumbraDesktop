@@ -8,7 +8,8 @@ Etapa actual: escritorio Windows terminado; Android y Fire TV empezados.
 - `crates/lumbra-core`: lógica sin interfaz.
 - `crates/lumbra-mpv`: envoltorio de libmpv.
 - `apps/desktop`: aplicación completa, también para Android. `ui/` son las pantallas (`touch.slint` y `touchplayer.slint` para móviles; el resto, escritorio y teles) y `src/` el estado.
-- `apps/android`: solo el arranque en Android.
+- `apps/android`: arranque en Android y, en `java/`, lo poco que exige Java (ventana flotante, brillo, volumen, aviso de descargas). Se llama desde `device.rs`.
+- `scripts/slint-gestos.patch`: arreglo de Slint que solo aplica `android.sh`, para que deslizar una fila no mueva la página. Rehacerlo al cambiar de versión de Slint.
 - `tools/addon-prueba`: addon local con fuentes inventadas y tele DLNA simulada (`tele.mjs`).
 
 ## Comandos

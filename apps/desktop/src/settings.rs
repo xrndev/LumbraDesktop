@@ -86,7 +86,10 @@ pub fn region(language: &str) -> (String, &'static str) {
 }
 
 /// Siguiente opción en una lista circular.
+/// Para `cycle`: la primera opción, sea cual sea la actual.
+pub const FIRST: i32 = i32::MIN;
 pub fn cycle<T: PartialEq + Clone>(options: &[T], current: &T, by: i32) -> T {
+    if by == FIRST { return options[0].clone() }
     let i = options.iter().position(|o| o == current).unwrap_or(0) as i32;
     options[(i + by).rem_euclid(options.len() as i32) as usize].clone()
 }

@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Button, RoundButton, Badge, Field, Spinner } from "widgets.slint";
-import { Page, Poster, Rail, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Downloads } from "backend.slint";
+import { Page, Poster, Rail, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Downloads, CardMenu } from "backend.slint";
 
 // Pantallas para el dedo: móviles y tabletas, en vertical y tumbados. Las teles y el escritorio usan pages.slint.
 
@@ -79,7 +79,7 @@ component TouchScreen inherits Rectangle {
     out property <bool> wide: root.width > root.height;
     // Donde empieza lo que va debajo del título.
     out property <length> under: root.top + (root.wide ? 52px : 62px);
-    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open;
+    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || CardMenu.open;
     changed covered => { if (!self.covered) { scope.focus(); } }
     callback back() -> bool;
     back => { false }
@@ -101,6 +101,10 @@ component TouchScreen inherits Rectangle {
 component PosterCard inherits Rectangle {
     in property <Poster> poster;
     callback activated;
+    // Pulsación larga.
+    callback menu;
+    property <bool> held;
+    Timer { interval: 420ms; running: ta.pressed && !root.held; triggered => { root.held = true; root.menu(); } }
     accessible-role: button; accessible-label: poster.title + " " + poster.year; accessible-action-default => { root.activated(); }
     Rectangle {
         y: 0; height: parent.width * 1.5; border-radius: 12px; clip: true; background: Theme.surface; opacity: ta.pressed ? 0.65 : 1;
@@ -109,7 +113,10 @@ component PosterCard inherits Rectangle {
         if poster.progress > 0: Rectangle { y: parent.height - 5px; height: 5px; background: #000000a0; Rectangle { x: 0; width: parent.width * poster.progress; background: Theme.accent; } }
     }
     Text { x: 2px; y: parent.width * 1.5 + 6px; width: parent.width - 4px; text: poster.label; color: #cfc6c0; font-size: 12px; font-weight: 600; overflow: elide; }
-    ta := TouchArea { clicked => { root.activated(); } }
+    ta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.held = false; } }
+        clicked => { if (!root.held) { root.activated(); } }
+    }
 }
 
 // Filas de carátulas, o cuadrícula, que siguen al dedo. Encima cabe una cabecera que se desplaza con ellas.
@@ -136,7 +143,9 @@ component Shelves inherits Rectangle {
     changed top-row => { look(); }
     changed rows => { look(); }
     changed across => { look(); }
-    init => { look(); }
+    function measure() { if (root.page == Page.home) { Catalog.home-rail = root.rail-h; } }
+    changed rail-h => { measure(); }
+    init => { measure(); look(); }
     sheet := Flickable {
         content-width: self.width;
         content-height: max(self.height, root.lead + root.rails.length * root.rail-h + 12px);
@@ -162,11 +171,11 @@ component Shelves inherits Rectangle {
                 changed first => { Catalog.pan(root.page, r, self.first); }
                 for poster[c] in rail.items: Rectangle {
                     x: 16px + c * root.step; width: root.card-w; y: 0;
-                    if c >= parent.first - 1 && c <= parent.first + root.across + 1: PosterCard { width: root.card-w; poster: poster; activated => { Catalog.open(root.page, r, c); } }
+                    if c >= parent.first - 1 && c <= parent.first + root.across + 1: PosterCard { width: root.card-w; poster: poster; activated => { Catalog.open(root.page, r, c); } menu => { Catalog.hold(root.page, r, c); } }
                 }
             }
             if near && root.grid: Rectangle {
-                for poster[c] in rail.items: PosterCard { x: 16px + c * root.step; y: 0; width: root.card-w; poster: poster; activated => { Catalog.open(root.page, r, c); } }
+                for poster[c] in rail.items: PosterCard { x: 16px + c * root.step; y: 0; width: root.card-w; poster: poster; activated => { Catalog.open(root.page, r, c); } menu => { Catalog.hold(root.page, r, c); } }
             }
         }
     }
@@ -417,7 +426,7 @@ component TouchSettings inherits TouchScreen {
                 y: 3px; height: parent.height - 6px; border-radius: 14px; background: rt.pressed ? Theme.raised : Theme.surface;
                 accessible-role: button; accessible-label: s.label + " " + s.value;
                 property <length> side: min(value.preferred-width, parent.width * 0.42);
-                rt := TouchArea { clicked => { if (s.kind == 1) { root.editing = i; } else { Config.change(i, 1); } } }
+                rt := TouchArea { clicked => { if (s.kind == 1) { root.editing = i; } else if (s.kind == 0) { Config.options(i); } else { Config.change(i, 1); } } }
                 VerticalLayout {
                     x: 14px; width: parent.width - parent.side - 42px; alignment: center; spacing: 2px;
                     Text { text: s.label; color: Theme.text; font-size: 15px; font-weight: 600; wrap: word-wrap; overflow: elide; max-height: s.help == "" ? 40px : 20px; }
@@ -549,4 +558,27 @@ export component TouchShell inherits Rectangle {
     if Ui.page == Page.profiles: TouchProfiles { x: root.left; y: 0; width: root.page-w; height: root.page-h; top: root.top; }
     if Ui.page == Page.downloads: TouchDownloads { x: root.left; y: 0; width: root.page-w; height: root.page-h; top: root.top; }
     if root.bar: TabBar { y: root.height - self.height; height: root.bar-h; bottom: root.bottom; wide: root.wide; }
+}
+
+// Opciones de la carátula que se mantiene pulsada, abajo, junto al pulgar.
+export component MenuPanel inherits Rectangle {
+    in property <length> bottom;
+    background: #000000b0;
+    init => { scope.focus(); }
+    scope := FocusScope { key-pressed(e) => { if (e.text == Key.Back || e.text == Key.Escape || e.text == Key.Backspace) { CardMenu.open = false; } accept } }
+    TouchArea { clicked => { CardMenu.open = false; } }
+    Rectangle {
+        y: parent.height - self.height; width: min(520px, parent.width); height: 112px + CardMenu.actions.length * 54px + root.bottom; background: #1f1b22; border-top-left-radius: 24px; border-top-right-radius: 24px;
+        TouchArea { }
+        Rectangle { y: 8px; width: 38px; height: 4px; border-radius: 2px; background: #ffffff30; }
+        Rectangle { x: 18px; y: 24px; width: 46px; height: 69px; border-radius: 8px; clip: true; background: Theme.raised; Image { width: 100%; height: 100%; source: CardMenu.image; image-fit: cover; } }
+        Text { x: 78px; y: 24px; width: parent.width - 96px; height: 69px; vertical-alignment: center; text: CardMenu.title; color: Theme.text; font-size: 19px; font-weight: 800; wrap: word-wrap; overflow: elide; }
+        for a[i] in CardMenu.actions: Rectangle {
+            x: 8px; y: 104px + i * 54px; width: parent.width - 16px; height: 54px; border-radius: 14px; background: ma.pressed ? Theme.raised : transparent;
+            accessible-role: button; accessible-label: a.name; accessible-action-default => { CardMenu.pick(a.id); }
+            Icon { x: 14px; width: 22px; path: a.id == "open" ? Icons.play : a.id == "seen" ? Icons.check : a.active ? Icons.close : Icons.plus; tint: Theme.gold; }
+            Text { x: 52px; width: parent.width - 66px; text: a.name; color: Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
+            ma := TouchArea { clicked => { CardMenu.pick(a.id); } }
+        }
+    }
 }

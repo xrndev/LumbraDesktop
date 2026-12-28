@@ -191,6 +191,7 @@ impl App {
     }
     /// Abre las opciones de un filtro.
     pub fn open_chip(&self, chip: i32) {
+        self.st.borrow_mut().choosing = None;
         let any = self.ui.global::<Str>().get_any();
         let (names, current): (Vec<SharedString>, usize) = {
             let b = &mut self.st.borrow_mut().browsing;
@@ -216,6 +217,7 @@ impl App {
     pub fn choose_option(self: &Rc<Self>, i: i32) {
         self.ui.global::<Browse>().set_open(false);
         let i = i.max(0) as usize;
+        if let Some(key) = self.st.borrow_mut().choosing.take() { self.choose_setting(key, i); return }
         {
             let b = &mut self.st.borrow_mut().browsing;
             let f = &mut b.filter;

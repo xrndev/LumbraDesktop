@@ -1,0 +1,39 @@
+--- a/items/flickable.rs	2026-12-28 21:40:47.847597200 +0100
++++ b/items/flickable.rs	2026-12-28 21:40:47.980027200 +0100
+@@ -1287,6 +1287,14 @@
+                 }
+             }
+             MouseEvent::Moved { position, .. } => {
++                // Lumbra: once the gesture goes sideways, leave it alone until the next press.
++                if inner.capture_events.is_none()
++                    && inner.pressed_mouse_state.is_some_and(|(_, pressed)| {
++                        Self::is_sideways(*position - pressed, flick, flick_rc)
++                    })
++                {
++                    inner.pressed_mouse_state = None;
++                }
+                 let do_intercept = inner.capture_events.is_some()
+                     || inner.pressed_mouse_state.is_some_and(
+                         |(pressed_time, pressed_mouse_position)| {
+@@ -1386,7 +1394,20 @@
+             && abs(mouse_delta.x_length()) > DISTANCE_THRESHOLD;
+         let should_capture_y = (content_height > flickable_height || flick.content_y() != zero)
+             && abs(mouse_delta.y_length()) > DISTANCE_THRESHOLD;
+-        should_capture_x || should_capture_y
++        // Lumbra: a gesture that mostly goes the other way belongs to somebody else.
++        let mostly_x = abs(mouse_delta.x_length()) > abs(mouse_delta.y_length());
++        should_capture_x && (mostly_x || should_capture_y) || should_capture_y && (!mostly_x || should_capture_x)
++    }
++
++    /// Lumbra: the gesture passed the threshold in a direction this flickable cannot move in.
++    fn is_sideways(mouse_delta: LogicalVector, flick: Pin<&Flickable>, flick_rc: &ItemRc) -> bool {
++        let geometry = Flickable::geometry_without_virtual_keyboard(flick_rc);
++        let (x, y) = (abs(mouse_delta.x_length()), abs(mouse_delta.y_length()));
++        if x > y {
++            x > DISTANCE_THRESHOLD && flick.content_width() <= geometry.width_length()
++        } else {
++            y > DISTANCE_THRESHOLD && flick.content_height() <= geometry.height_length()
++        }
+     }
+ 
+     /// Whether the flickable has any content to pan in either direction, regardless of mouse movement.

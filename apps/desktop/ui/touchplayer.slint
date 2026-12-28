@@ -19,7 +19,11 @@ export component TouchPlayer inherits Rectangle {
     in property <length> top; in property <length> bottom; in property <length> left; in property <length> right;
     property <bool> panel; property <int> side;
     property <bool> wide: root.width > root.height;
-    property <bool> shown: Ui.controls || Playback.paused || seek.pressed || Playback.tv != "";
+    // En la ventana flotante solo cabe el vídeo.
+    property <bool> tiny: root.width < 300px || root.height < 220px;
+    property <bool> shown: !root.tiny && (Ui.controls || Playback.paused || seek.pressed || Playback.tv != "");
+    property <float> meter; property <int> jumped;
+    function jump(by: int) { root.jumped = root.jumped * by > 0 ? root.jumped + by : by; Playback.seek-by(by); }
     property <length> edge: 20px;
     // Dónde quedaría al soltar la barra.
     property <float> at: seek.pressed ? clamp(seek.mouse-x / seek.width, 0, 1) : Playback.duration > 0 ? clamp(Playback.position / Playback.duration, 0, 1) : 0;
@@ -42,16 +46,51 @@ export component TouchPlayer inherits Rectangle {
         property <float> last;
         updated => { self.last = self.scale; }
         ended => { if (self.last > 1.08) { Playback.tweak("fit-fill"); } else if (self.last < 0.93 && self.last > 0) { Playback.tweak("fit-auto"); } self.last = 0; }
-        // Un toque enseña u oculta los controles; dos en un lado saltan diez segundos.
-        TouchArea {
+        // Un toque enseña u oculta los controles y dos en un lado saltan diez segundos.
+        // Deslizar arriba o abajo cambia el brillo, a la izquierda, o el volumen, a la derecha.
+        area := TouchArea {
             property <bool> was-shown;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.was-shown = root.shown; } }
-            clicked => { if (root.panel) { root.panel = false; } else if (self.was-shown) { Ui.controls = false; } else { Ui.user-active(); } }
-            double-clicked => {
-                if (self.mouse-x < self.width * 0.35) { Playback.seek-by(-10); } else if (self.mouse-x > self.width * 0.65) { Playback.seek-by(10); } else { Playback.tweak("fit"); }
+            // 1 brillo, 2 volumen.
+            property <int> kind;
+            property <float> start; property <length> from;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.was-shown = root.shown; self.kind = 0; } }
+            moved => {
+                if (self.kind == 0 && !root.panel && Playback.tv == "" && abs((self.mouse-y - self.pressed-y) / 1px) > 24 && abs((self.mouse-y - self.pressed-y) / 1px) > 1.5 * abs((self.mouse-x - self.pressed-x) / 1px)
+                    && self.pressed-y > 56px && self.pressed-y < self.height - 48px) {
+                    self.kind = self.pressed-x < self.width / 2 ? 1 : 2; self.start = Ui.level(self.kind); self.from = self.mouse-y; root.meter = self.start;
+                }
+                if (self.kind != 0) { root.meter = clamp(self.start + (self.from - self.mouse-y) / (self.height * 0.7), 0, 1); Ui.set-level(self.kind, root.meter); }
             }
+            // Zona del último toque (-1, 0 o 1) y si los controles se veían antes de él.
+            property <int> zone; property <bool> before;
+            clicked => {
+                if (self.kind != 0) { return; }
+                if (root.panel) { root.panel = false; return; }
+                self.side = self.mouse-x < self.width * 0.35 ? -1 : self.mouse-x > self.width * 0.65 ? 1 : 0;
+                if ((again.running || root.jumped != 0) && self.side == self.zone) {
+                    again.running = false;
+                    Ui.controls = self.before;
+                    if (self.side == 0) { Playback.tweak("fit"); } else { root.jump(self.side * 10); mark.restart(); }
+                    return;
+                }
+                self.zone = self.side; self.before = self.was-shown; again.running = true; again.restart();
+                if (self.was-shown) { Ui.controls = false; } else { Ui.user-active(); }
+            }
+            property <int> side;
         }
     }
+    again := Timer { interval: 350ms; running: false; triggered => { self.running = false; } }
+    if area.pressed && area.kind != 0: Rectangle {
+        x: area.kind == 1 ? root.left + 28px : parent.width - self.width - root.right - 28px; width: 50px; height: min(210px, parent.height * 0.6); border-radius: 25px; background: #000000b0;
+        Rectangle { x: 22px; y: 18px; width: 6px; height: parent.height - 66px; border-radius: 3px; background: #ffffff38; Rectangle { y: parent.height - self.height; height: parent.height * root.meter; border-radius: 3px; background: Theme.accent; } }
+        Icon { y: parent.height - 36px; width: 22px; path: area.kind == 1 ? Icons.sun : Icons.sound; }
+    }
+    if root.jumped != 0: Rectangle {
+        x: root.jumped < 0 ? parent.width * 0.18 - self.width / 2 : parent.width * 0.82 - self.width / 2; width: 92px; height: 92px; border-radius: 46px; background: #000000a0;
+        Icon { y: 20px; width: 26px; path: root.jumped < 0 ? Icons.back : Icons.forward; }
+        Text { y: 52px; text: (root.jumped > 0 ? "+" : "") + root.jumped + " s"; color: Theme.text; font-size: 15px; font-weight: 700; }
+    }
+    mark := Timer { interval: 750ms; running: root.jumped != 0; triggered => { root.jumped = 0; } }
     if Playback.tv != "": Rectangle {
         background: Theme.bg;
         Icon { y: parent.height / 2 - 150px; path: Icons.cast; width: 48px; tint: Theme.ember; }
@@ -92,13 +131,14 @@ export component TouchPlayer inherits Rectangle {
             Tool { icon: Icons.tracks; text: @tr("Audio y texto"); clicked => { root.panel = true; } }
             if Playback.tv == "": Tool { icon: Icons.fullscreen; text: Playback.fit; clicked => { Playback.tweak("fit"); } }
             if Playback.tv == "": Tool { icon: Icons.turn; text: @tr("Girar"); clicked => { Ui.turn(!root.wide); } }
+            if Playback.tv == "" && (root.wide || !Playback.has-next): Tool { icon: Icons.float; text: @tr("Ventana"); clicked => { Ui.shrink(); } }
             if Playback.tv == "": Tool { icon: Icons.cast; text: @tr("Tele"); clicked => { Cast.find(); } }
             if Playback.has-next: Tool { icon: Icons.forward; text: @tr("Siguiente"); clicked => { Playback.next(); } }
         }
     }
     if Playback.buffering && Playback.tv == "" && !root.shown: Spinner { }
-    if Playback.skip != "" && Playback.next-in < 0 && !root.panel && Playback.tv == "": Button { x: parent.width - self.width - root.right - root.edge; y: parent.height - root.bottom - (root.shown ? 176px : 70px); width: self.min-width; primary: true; icon: Icons.forward; text: Playback.skip; clicked => { Playback.skip-now(); } }
-    if Playback.next-in >= 0 && !root.panel && Playback.tv == "": Rectangle {
+    if Playback.skip != "" && Playback.next-in < 0 && !root.panel && !root.tiny && Playback.tv == "": Button { x: parent.width - self.width - root.right - root.edge; y: parent.height - root.bottom - (root.shown ? 176px : 70px); width: self.min-width; primary: true; icon: Icons.forward; text: Playback.skip; clicked => { Playback.skip-now(); } }
+    if Playback.next-in >= 0 && !root.panel && !root.tiny && Playback.tv == "": Rectangle {
         x: parent.width - self.width - root.right - 14px; y: parent.height - self.height - root.bottom - (root.shown ? 128px : 20px); width: min(380px, parent.width - 28px); height: 136px; border-radius: 20px; background: #141216f5;
         TouchArea {}
         Text { x: 18px; y: 14px; text: Playback.next-in > 0 ? @tr("Siguiente episodio en {}", Playback.next-in) : @tr("Siguiente episodio"); color: Theme.gold; font-size: 13px; font-weight: 700; }
@@ -110,7 +150,7 @@ export component TouchPlayer inherits Rectangle {
         }
     }
     // De lado en horizontal y abajo en vertical.
-    if root.panel: Rectangle {
+    if root.panel && !root.tiny: Rectangle {
         x: root.wide ? parent.width - self.width : 0px; y: parent.height - self.height;
         width: root.wide ? min(420px, parent.width * 0.55) + root.right : parent.width; height: root.wide ? parent.height : min(parent.height * 0.6, 520px);
         background: #141216f5; border-top-left-radius: 22px; border-top-right-radius: root.wide ? 0px : 22px;

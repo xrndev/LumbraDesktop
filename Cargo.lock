@@ -2744,7 +2744,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lumbra-android"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "jni 0.22.5",
  "libloading 0.9.1",
@@ -2754,7 +2754,7 @@ dependencies = [
 
 [[package]]
 name = "lumbra-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "aws-lc-rs",
  "base64",
@@ -2775,7 +2775,7 @@ dependencies = [
 
 [[package]]
 name = "lumbra-desktop"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "futures-util",
  "image",
@@ -2797,7 +2797,7 @@ dependencies = [
 
 [[package]]
 name = "lumbra-mpv"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libloading 0.9.1",
 ]

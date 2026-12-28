@@ -31,17 +31,29 @@ impl Row {
 }
 
 #[derive(Default)]
-pub struct Shelf { pub rows: Vec<Row>, model: Rc<VecModel<Rail>> }
+pub struct Shelf { pub rows: Vec<Row>, model: Rc<VecModel<Rail>>,
+    /// Filas que hay en `model`, en su orden.
+    shown: Vec<u64> }
 impl Shelf {
     pub fn model(&self) -> ModelRc<Rail> { self.model.clone().into() }
-    pub fn publish(&self) {
-        self.model.set_vec(self.rows.iter().map(|r| Rail { title: r.title.as_str().into(), items: r.model.clone().into(), first: r.first as i32, more: r.more }).collect::<Vec<_>>());
+    /// Cambia solo las filas distintas: rehacerlas todas cortaría el gesto del dedo y perdería por dónde iba cada una.
+    pub fn publish(&mut self) {
+        for (i, r) in self.rows.iter().enumerate() {
+            while self.shown.get(i).is_some_and(|t| *t != r.token && !self.rows.iter().any(|r| r.token == *t)) { self.shown.remove(i); self.model.remove(i); }
+            if self.shown.get(i) == Some(&r.token) { continue }
+            if let Some(old) = self.shown.iter().position(|t| *t == r.token) { self.shown.remove(old); self.model.remove(old); }
+            self.shown.insert(i, r.token);
+            self.model.insert(i, Rail { title: r.title.as_str().into(), items: r.model.clone().into(), first: r.first as i32, more: r.more });
+        }
+        while self.shown.len() > self.rows.len() { self.shown.pop(); self.model.remove(self.shown.len()); }
     }
     pub fn set(&mut self, rows: Vec<Row>) {
         self.rows = rows.into_iter().filter(|r| !r.cards.is_empty()).collect();
         self.publish();
     }
     pub fn card(&self, row: i32, col: i32) -> Option<&Card> { self.rows.get(row as usize)?.cards.get(col as usize) }
+
+    pub fn image(&self, row: i32, col: i32) -> Image { self.rows.get(row as usize).and_then(|r| r.model.row_data(col as usize)).map(|p| p.image).unwrap_or_default() }
 
     /// Desplaza una fila con el ratón sin elegirla.
     pub fn scroll(&mut self, row: usize, first: usize) {
@@ -92,6 +104,23 @@ impl Shelf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn publishes_only_what_changed() {
+        let card = || vec![Card { id: "x".into(), ..Default::default() }];
+        let titles = |s: &Shelf| s.model.iter().map(|r| r.title.to_string()).collect::<String>();
+        let mut s = Shelf::default();
+        s.set("abc".chars().map(|c| Row::new(&c.to_string(), card())).collect());
+        assert_eq!(titles(&s), "abc");
+        // Entra una por arriba, se va la del medio y cambia el orden.
+        let mut rows = std::mem::take(&mut s.rows);
+        rows.remove(1);
+        rows.swap(0, 1);
+        rows.insert(0, Row::new("n", card()));
+        s.set(rows);
+        assert_eq!(titles(&s), "nca");
+        s.set(vec![]);
+        assert_eq!(titles(&s), "");
+    }
     #[test]
     fn loads_only_what_is_near() {
         let cards = |n| (0..n).map(|i| Card { id: i.to_string(), poster: Some(format!("u{i}")), ..Default::default() }).collect::<Vec<_>>();

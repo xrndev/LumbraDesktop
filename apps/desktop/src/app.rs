@@ -43,7 +43,7 @@ pub struct State {
     pub addons: Vec<StoredAddon>,
     pub plugins: Vec<PluginRepo>,
     pub home: Shelf, pub search: Shelf, pub library: Shelf, pub browse: Shelf, pub browsing: Browsing,
-    home_slots: Vec<Option<Row>>,
+    home_slots: Vec<Option<Row>>, home_order: Vec<String>,
     stack: Vec<Page>,
     keys: Vec<Key>,
     search_epoch: u64, home_epoch: u64, pub detail_epoch: u64,
@@ -65,6 +65,10 @@ pub struct State {
     pub ask: Option<Ask>,
     /// Ajuste que espera una segunda pulsación.
     pub confirm: Option<Key>,
+    /// Ajuste cuyas opciones se están enseñando.
+    pub choosing: Option<Key>,
+    /// Carátula con el menú abierto: pantalla, fila y columna.
+    held: Option<(Page, Card)>,
     /// Código que se enseña mientras se espera al otro equipo; al soltar el canal deja de ofrecerse.
     pub giving: Option<(String, tokio::sync::oneshot::Sender<()>)>,
     pub trakt_code: Option<String>, pub trakt_busy: bool,
@@ -128,10 +132,10 @@ impl App {
             images: Arc::new(Images::new(http, dir.join("images"))),
             st: RefCell::new(State {
                 profile, settings: Settings::default(), addons: store.addons()?, plugins: store.setting(1, "plugins")?.unwrap_or_default(),
-                home: Shelf::default(), search: Shelf::default(), library: Shelf::default(), browse: Shelf::default(), browsing: Browsing::default(), home_slots: vec![], stack: vec![], keys: vec![],
+                home: Shelf::default(), search: Shelf::default(), library: Shelf::default(), browse: Shelf::default(), browsing: Browsing::default(), home_slots: vec![], home_order: vec![], stack: vec![], keys: vec![],
                 search_epoch: 0, home_epoch: 0, detail_epoch: 0, open: None, trail: vec![], keep_speed: false, sources: SourceState::default(), playing: None,
                 learned: store.setting(1, "learned-spanish")?.unwrap_or_default(), marked: store.setting(1, "marked-spanish")?.unwrap_or_default(),
-                kids: false, locked: profiles.len() > 1 || profiles.iter().any(|p| p.locked), ask: None, confirm: None, giving: None, trakt_code: None, trakt_busy: false, update: None, voice_progress: None,
+                kids: false, locked: profiles.len() > 1 || profiles.iter().any(|p| p.locked), ask: None, confirm: None, choosing: None, held: None, giving: None, trakt_code: None, trakt_busy: false, update: None, voice_progress: None,
             }),
             store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fitting: Timer::default(), eye: Default::default(), views: Default::default(), fullscreen: Cell::new(false), before_float: Cell::default(), offline: Default::default(), tv: Default::default(), video_ready: Cell::new(false), waiting: RefCell::default(),
         });
@@ -191,7 +195,12 @@ impl App {
         on!(Catalog.on_view(p, top, rows, across) |a, p, top, rows, across| { a.views.borrow_mut().insert(p as i32, (top, rows, across)); a.refresh_posters(p) });
         on!(Catalog.on_pan(p, r, f) |a, p, r, f| { if let Some(s) = Self::shelf(&mut a.st.borrow_mut(), p) { s.scroll(r.max(0) as usize, f.max(0) as usize) } a.refresh_posters(p) });
         on!(Ui.on_enter(p) |a, p| a.enter_section(p));
-        on!(Ui.on_turn(wide) |_a, wide| crate::awake::screen(crate::awake::Screen::Video { wide }));
+        on!(Ui.on_shrink() |a| a.float_window(true));
+        self.ui.global::<Ui>().on_level(|k| crate::device::level(if k == 1 { crate::device::Level::Brightness } else { crate::device::Level::Volume }));
+        self.ui.global::<Ui>().on_set_level(|k, v| crate::device::set_level(if k == 1 { crate::device::Level::Brightness } else { crate::device::Level::Volume }, v));
+        on!(Catalog.on_hold(p, r, c) |a, p, r, c| a.hold_card(p, r, c));
+        on!(CardMenu.on_pick(id) |a, id| a.pick_card(&id));
+        on!(Ui.on_turn(wide) |_a, wide| crate::device::screen(crate::device::Screen::Video { wide }));
         on!(Catalog.on_open(p, r, c) |a, p, r, c| a.open_card(p, r, c));
         on!(Catalog.on_find(q) |a, q| a.find(q));
         on!(Catalog.on_remove(r, c) |a, r, c| a.remove_card(r, c));
@@ -235,6 +244,7 @@ impl App {
         on!(Config.on_toggle_addon(i) |a, i| a.toggle_addon(i as usize));
         on!(Config.on_remove_addon(i) |a, i| a.remove_addon(i as usize));
         on!(Config.on_change(i, by) |a, i, by| a.change_setting(i as usize, by));
+        on!(Config.on_options(i) |a, i| a.show_options(i as usize));
         on!(Config.on_set_text(i, t) |a, i, t| a.set_text(i as usize, t.trim()));
         on!(Config.on_pick_profile(i) |a, i| a.pick_profile(i as usize));
         on!(Config.on_add_profile(n) |a, n| a.add_profile(n.trim()));
@@ -289,7 +299,7 @@ impl App {
         let from = self.page();
         if from == Page::Player { self.close_player(); }
         let Some(to) = self.st.borrow_mut().stack.pop() else {
-            if from == Page::Home { if self.touch() { crate::awake::screen(crate::awake::Screen::Leave) } else { self.ui.global::<Ui>().set_nav(true) } } else { self.go(Page::Home) }
+            if from == Page::Home { if self.touch() { crate::device::screen(crate::device::Screen::Leave) } else { self.ui.global::<Ui>().set_nav(true) } } else { self.go(Page::Home) }
             return;
         };
         match to {
@@ -496,9 +506,14 @@ impl App {
     fn publish_home(self: &Rc<Self>) {
         let g = self.ui.global::<Catalog>();
         let at = (g.get_home_row(), g.get_home_col());
+        // Fila que hay arriba del todo, si la cabecera ya no se ve.
+        let top = self.views.borrow().get(&(Page::Home as i32)).filter(|_| self.touch() && g.get_home_pos() < -g.get_home_rail()).map(|v| v.0.max(0) as usize);
+        let seen: Option<(String, usize)>;
         let moved = {
             let mut st = self.st.borrow_mut();
             let current = st.home.rows.get(at.0 as usize).map(|r| r.title.clone());
+            let old = std::mem::take(&mut st.home_order);
+            seen = top.and_then(|t| old.get(t).cloned().map(|n| (n, t)));
             // Las filas pasan a la estantería en orden; los huecos siguen esperando su catálogo.
             let ready: Vec<Row> = st.home_slots.iter_mut().filter_map(|s| s.take_if(|r| !r.cards.is_empty())).collect();
             let old = std::mem::take(&mut st.home.rows);
@@ -509,11 +524,16 @@ impl App {
             all.retain(|r| order.contains(&r.title));
             all.sort_by_key(|r| order.iter().position(|t| *t == r.title));
             st.home.set(all);
+            st.home_order = st.home.rows.iter().map(|r| r.title.clone()).collect();
             // Si llegan filas por encima, la selección se queda en la que estaba el usuario.
             let last = st.home.rows.len().saturating_sub(1);
             if at == (0, 0) { 0 } else { current.and_then(|c| st.home.rows.iter().position(|r| r.title == c)).unwrap_or((at.0 as usize).min(last)) }
         };
         if moved as i32 != at.0 { g.set_home_row(moved as i32) }
+        // Con el dedo, lo que se está viendo no se mueve aunque lleguen filas por encima.
+        if let Some((title, was)) = seen && let Some(now) = self.st.borrow().home.rows.iter().position(|r| r.title == title) && now != was {
+            g.set_home_pos(g.get_home_pos() - (now as f32 - was as f32) * g.get_home_rail());
+        }
         self.refresh_posters(Page::Home);
     }
     pub fn refresh_posters(self: &Rc<Self>, page: Page) {
@@ -716,6 +736,9 @@ impl App {
     // ---- Ficha ----
     fn open_card(self: &Rc<Self>, page: Page, row: i32, col: i32) {
         let Some(c) = Self::shelf(&mut self.st.borrow_mut(), page).and_then(|s| s.card(row, col).cloned()) else { return };
+        self.open_item(c);
+    }
+    fn open_item(self: &Rc<Self>, c: Card) {
         if c.local {
             // Lo guardado antes con la carátula o el título en inglés se pone al día.
             let profile = self.st.borrow().profile;
@@ -1021,34 +1044,108 @@ impl App {
         self.st.borrow_mut().keys = keys;
         self.ui.global::<Config>().set_settings(model(rows));
     }
+    /// Nombre del valor de un ajuste de varias opciones.
+    fn setting_value(&self, k: Key, s: &Settings) -> SharedString {
+        let t = self.ui.global::<Str>();
+        let lang = |l: Option<Lang>, none: SharedString| l.map_or(none, |l| self.lang_name(l));
+        match k {
+            Key::Language => settings::LANGUAGES.iter().find(|l| l.0 == s.language).map_or("", |l| l.1).into(),
+            Key::Audio => lang(s.audio, t.get_any()),
+            Key::Audio2 => lang(s.audio2, t.get_none()),
+            Key::Subtitles => lang(s.subtitles, t.get_none()),
+            Key::MaxResolution => Self::resolution_name(s.sources.max_resolution).into(),
+            Key::MaxSize => s.sources.max_size.map_or(t.get_any(), |b| format!("{} GB", b >> 30).into()),
+            Key::SubtitleSize => format!("{} %", s.subtitle_scale).into(),
+            Key::SubtitleColor => self.color_name(&s.subtitle_color),
+            Key::Skip => match s.skip { settings::Skip::Off => t.get_no(), settings::Skip::Ask => t.get_skip_ask(), settings::Skip::Auto => t.get_skip_auto() },
+            _ => SharedString::default(),
+        }
+    }
+    /// Todas las opciones de un ajuste, desde la primera hasta que se repite.
+    fn setting_options(&self, k: Key) -> Vec<(SharedString, Settings)> {
+        let mut s = self.st.borrow().settings.clone();
+        let mut all: Vec<(SharedString, Settings)> = Vec::new();
+        turn(k, &mut s, settings::FIRST);
+        loop {
+            let name = self.setting_value(k, &s);
+            if name.is_empty() || all.iter().any(|a| a.0 == name) { return all }
+            all.push((name, s.clone()));
+            turn(k, &mut s, 1);
+        }
+    }
+    /// Con el dedo se elige de una lista; lo que solo es sí o no cambia al tocarlo.
+    fn show_options(self: &Rc<Self>, i: usize) {
+        let Some(key) = self.st.borrow().keys.get(i).copied() else { return };
+        let all = self.setting_options(key);
+        if all.is_empty() { self.change_setting(i, 1); return }
+        let now = self.setting_value(key, &self.st.borrow().settings);
+        let at = all.iter().position(|a| a.0 == now);
+        self.st.borrow_mut().choosing = Some(key);
+        let g = self.ui.global::<Browse>();
+        g.set_options(model(all.into_iter().map(|a| a.0).collect()));
+        g.set_current(at.map_or(-1, |i| i as i32));
+        g.set_open(true);
+    }
+    pub fn choose_setting(self: &Rc<Self>, key: Key, i: usize) {
+        if let Some((_, s)) = self.setting_options(key).into_iter().nth(i) { self.st.borrow_mut().settings = s }
+        self.save_settings();
+        self.apply_settings();
+        self.show_settings();
+    }
+
+    // ---- Menú de una carátula ----
+    fn hold_card(&self, page: Page, row: i32, col: i32) {
+        let (card, image) = {
+            let mut st = self.st.borrow_mut();
+            let Some(s) = Self::shelf(&mut st, page) else { return };
+            let Some(c) = s.card(row, col).cloned() else { return };
+            (c, s.image(row, col))
+        };
+        let profile = self.st.borrow().profile;
+        let t = self.ui.global::<Str>();
+        let act = |id: &str, name, active| Action { id: id.into(), name, active };
+        let mut v = vec![act("open", t.get_open_card(), false)];
+        // La película entera, o el episodio que toca si se está siguiendo la serie.
+        if card.kind == "movie" {
+            let seen = self.store.progress(profile, &card.id).ok().flatten().is_some_and(|p| p.watched);
+            v.push(act("seen", if seen { t.get_unmark() } else { t.get_mark_watched() }, seen));
+        } else if card.video.is_some() { v.push(act("seen", t.get_episode_seen(), false)) }
+        let kept = self.store.in_library(profile, &card.id).unwrap_or(false);
+        v.push(act("keep", if kept { t.get_unkeep() } else { t.get_keep() }, kept));
+        if card.list.is_some() { v.push(act("unlist", t.get_unlist(), true)) }
+        if card.video.is_some() { v.push(act("forget", t.get_forget(), true)) }
+        let g = self.ui.global::<CardMenu>();
+        g.set_title(card.name.as_str().into());
+        g.set_image(image);
+        g.set_actions(model(v));
+        self.st.borrow_mut().held = Some((page, card));
+        g.set_open(true);
+    }
+    fn pick_card(self: &Rc<Self>, id: &str) {
+        self.ui.global::<CardMenu>().set_open(false);
+        let Some((page, c)) = self.st.borrow_mut().held.take() else { return };
+        if id == "open" { self.open_item(c); return }
+        let profile = self.st.borrow().profile;
+        let item = LibraryItem { id: c.id.clone(), kind: c.kind.clone(), name: c.name.clone(), poster: c.poster.clone() };
+        let r = match id {
+            "seen" => {
+                let video = if c.kind == "movie" { c.id.clone() } else { c.video.clone().unwrap_or_default() };
+                let seen = self.store.progress(profile, &video).ok().flatten().is_some_and(|p| p.watched);
+                self.store.mark_watched(profile, &[Progress { video, meta: c.id, kind: c.kind, name: c.name, poster: c.poster, position: 0.0, duration: 0.0, watched: !seen }], !seen)
+            }
+            "keep" => self.store.toggle_library(profile, &item).map(drop),
+            "unlist" => c.list.map_or(Ok(()), |l| self.store.toggle_list(profile, l, &item)),
+            _ => self.store.forget_progress(profile, &c.id),
+        };
+        if let Err(e) = r { self.say(e.to_string().into()) }
+        match page { Page::Home => self.load_home(), Page::Library => self.load_library(), _ => {} }
+        if id == "seen" { self.sync_trakt(false) }
+    }
     fn change_setting(self: &Rc<Self>, i: usize, by: i32) {
         let Some(key) = self.st.borrow().keys.get(i).copied() else { return };
         if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Give | Key::Trakt) { self.action(key); return }
         self.st.borrow_mut().confirm = None;
-        {
-            let s = &mut self.st.borrow_mut().settings;
-            let codes = settings::LANGUAGES.map(|l| l.0.to_string());
-            match key {
-                Key::Language => s.language = cycle(&codes, &s.language, by),
-                Key::Oled => s.oled = !s.oled,
-                Key::Platforms => s.platforms = !s.platforms,
-                Key::Audio => s.audio = cycle(&settings::AUDIO, &s.audio, by),
-                Key::Audio2 => s.audio2 = cycle(&settings::AUDIO, &s.audio2, by),
-                Key::Only => s.sources.only_preferred = !s.sources.only_preferred,
-                Key::MaxResolution => s.sources.max_resolution = cycle(&settings::RESOLUTIONS, &s.sources.max_resolution, by),
-                Key::MaxSize => s.sources.max_size = cycle(&settings::SIZES, &s.sources.max_size, by),
-                Key::Cached => s.sources.only_cached = !s.sources.only_cached,
-                Key::Cam => s.sources.allow_cam = !s.sources.allow_cam,
-                Key::Subtitles => s.subtitles = cycle(&settings::AUDIO, &s.subtitles, by),
-                Key::SubtitleSize => s.subtitle_scale = cycle(&[60, 80, 100, 120, 140, 170, 200], &s.subtitle_scale, by),
-                Key::SubtitleBox => s.subtitle_box = !s.subtitle_box,
-                Key::AutoNext => s.auto_next = !s.auto_next,
-                Key::AutoSource => s.auto_source = !s.auto_source,
-                Key::SubtitleColor => s.subtitle_color = cycle(&settings::COLORS.map(String::from), &s.subtitle_color, by),
-                Key::Skip => s.skip = cycle(&[settings::Skip::Off, settings::Skip::Ask, settings::Skip::Auto], &s.skip, by),
-                _ => return,
-            }
-        }
+        if !turn(key, &mut self.st.borrow_mut().settings, by) { return }
         self.save_settings();
         self.apply_settings();
         self.show_settings();
@@ -1087,6 +1184,32 @@ impl App {
             _ => {}
         }
     }
+}
+
+/// Pasa un ajuste a su opción siguiente o anterior. Falso si no es de los que tienen opciones.
+fn turn(key: Key, s: &mut Settings, by: i32) -> bool {
+    let codes = settings::LANGUAGES.map(|l| l.0.to_string());
+    match key {
+        Key::Language => s.language = cycle(&codes, &s.language, by),
+        Key::Oled => s.oled = !s.oled,
+        Key::Platforms => s.platforms = !s.platforms,
+        Key::Audio => s.audio = cycle(&settings::AUDIO, &s.audio, by),
+        Key::Audio2 => s.audio2 = cycle(&settings::AUDIO, &s.audio2, by),
+        Key::Only => s.sources.only_preferred = !s.sources.only_preferred,
+        Key::MaxResolution => s.sources.max_resolution = cycle(&settings::RESOLUTIONS, &s.sources.max_resolution, by),
+        Key::MaxSize => s.sources.max_size = cycle(&settings::SIZES, &s.sources.max_size, by),
+        Key::Cached => s.sources.only_cached = !s.sources.only_cached,
+        Key::Cam => s.sources.allow_cam = !s.sources.allow_cam,
+        Key::Subtitles => s.subtitles = cycle(&settings::AUDIO, &s.subtitles, by),
+        Key::SubtitleSize => s.subtitle_scale = cycle(&[60, 80, 100, 120, 140, 170, 200], &s.subtitle_scale, by),
+        Key::SubtitleBox => s.subtitle_box = !s.subtitle_box,
+        Key::AutoNext => s.auto_next = !s.auto_next,
+        Key::AutoSource => s.auto_source = !s.auto_source,
+        Key::SubtitleColor => s.subtitle_color = cycle(&settings::COLORS.map(String::from), &s.subtitle_color, by),
+        Key::Skip => s.skip = cycle(&[settings::Skip::Off, settings::Skip::Ask, settings::Skip::Auto], &s.skip, by),
+        _ => return false,
+    }
+    true
 }
 
 pub fn from_meta(m: &Meta) -> Card {
