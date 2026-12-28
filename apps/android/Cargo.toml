@@ -1,0 +1,21 @@
+[package]
+name = "lumbra-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "lumbra"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+lumbra-desktop = { path = "../desktop" }
+libloading.workspace = true
+# La misma versión que usa Slint.
+jni = "0.22"
+slint = { workspace = true, features = ["backend-android-activity-06"] }
+
+[features]
+# Abre al empezar el vídeo `prueba.mkv` de la carpeta privada. Solo en las compilaciones rápidas.
+prueba = []

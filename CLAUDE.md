@@ -2,19 +2,21 @@
 
 Reproductor de películas y series en Rust con interfaz Slint y vídeo con libmpv. Compatible con addons de Stremio, plugins de Nuvio y servicios debrid. GPL-3.0. Los textos y comentarios van en español.
 
-Etapa actual: escritorio Windows. Android y Fire TV empiezan cuando el usuario apruebe esta.
+Etapa actual: escritorio Windows terminado; Android y Fire TV empezados.
 
 ## Partes
 - `crates/lumbra-core`: lógica sin interfaz.
 - `crates/lumbra-mpv`: envoltorio de libmpv.
-- `apps/desktop`: aplicación. `ui/` son las pantallas y `src/` el estado.
+- `apps/desktop`: aplicación completa, también para Android. `ui/` son las pantallas (`touch.slint` y `touchplayer.slint` para móviles; el resto, escritorio y teles) y `src/` el estado.
+- `apps/android`: solo el arranque en Android.
 - `tools/addon-prueba`: addon local con fuentes inventadas y tele DLNA simulada (`tele.mjs`).
 
 ## Comandos
 - `sh scripts/check.sh`: errores de compilación.
 - `cargo test -p lumbra-core` y `cargo test -p lumbra-desktop`
-- `sh scripts/ui.sh <carpeta> "<guion>"`: maneja la app real y saca capturas.
+- `sh scripts/ui.sh <carpeta> "<guion>"`: maneja la app real y saca capturas. Con `LUMBRA_MOVIL=1` abre las pantallas de móvil.
 - `powershell -File scripts/instalador.ps1`: instalador.
+- `sh scripts/android.sh arm64|arm|x86_64 rapido|release`: APK. `scripts/adb.sh`: adb contra el emulador. No lanzar otro cargo a la vez: cambia `Cargo.lock` mientras compila.
 
 ## Reglas
 - Nada de red ni disco lento en el hilo de la interfaz.

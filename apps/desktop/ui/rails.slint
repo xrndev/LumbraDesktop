@@ -97,6 +97,38 @@ export component Rails inherits Rectangle {
         notify();
     }
 
+    // Arrastrar con el dedo o el ratón: de lado mueve la fila tocada; arriba y abajo cambia de fila.
+    swipe := SwipeGestureHandler {
+        handle-swipe-left: true; handle-swipe-right: true; handle-swipe-up: true; handle-swipe-down: true;
+        property <bool> live;
+        property <bool> sideways;
+        property <int> line;
+        // Punto desde el que cuenta el próximo paso.
+        property <length> from;
+        function step-by(by: int) { if (self.sideways) { root.slide(self.line, by); } else { root.move(by); } }
+        moved => {
+            if (!self.live) {
+                self.live = true;
+                self.sideways = abs((self.current-position.x - self.pressed-position.x) / 1px) > abs((self.current-position.y - self.pressed-position.y) / 1px);
+                self.line = max(0, min(root.rails.length - 1, root.sel-row + floor(self.pressed-position.y / root.rail-h)));
+                self.from = self.sideways ? self.pressed-position.x : self.pressed-position.y;
+            }
+            if (root.rails.length == 0) { return; }
+            if (self.from - (self.sideways ? self.current-position.x : self.current-position.y) >= (self.sideways ? root.step * 0.7 : root.rail-h * 0.6)) {
+                self.from -= self.sideways ? root.step * 0.7 : root.rail-h * 0.6; self.step-by(1);
+            } else if ((self.sideways ? self.current-position.x : self.current-position.y) - self.from >= (self.sideways ? root.step * 0.7 : root.rail-h * 0.6)) {
+                self.from += self.sideways ? root.step * 0.7 : root.rail-h * 0.6; self.step-by(-1);
+            }
+        }
+        // Un gesto corto también cuenta como un paso.
+        swiped => {
+            if (self.live && root.rails.length > 0) {
+                if (self.from - (self.sideways ? self.current-position.x : self.current-position.y) > 24px) { self.step-by(1); }
+                else if ((self.sideways ? self.current-position.x : self.current-position.y) - self.from > 24px) { self.step-by(-1); }
+            }
+            self.live = false;
+        }
+        cancelled => { self.live = false; }
     TouchArea {
         scroll-event(e) => {
             root.wheel += e.delta-y / 1px;
@@ -147,5 +179,6 @@ export component Rails inherits Rectangle {
                 }
             }
         }
+    }
     }
 }

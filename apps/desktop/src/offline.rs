@@ -25,7 +25,8 @@ pub struct Queue { active: RefCell<Option<Active>>, paused: RefCell<HashSet<i64>
 const TICK: Duration = Duration::from_millis(1000);
 
 fn folder(app: &App) -> PathBuf {
-    if let Some(p) = app.store.setting::<String>(1, "download-dir").ok().flatten() { return p.into() }
+    // Una copia traída de otro sistema puede traer una ruta que aquí no existe.
+    if let Some(p) = app.store.setting::<String>(1, "download-dir").ok().flatten().map(PathBuf::from).filter(|p| p.is_absolute()) { return p }
     // Las pruebas no escriben en las carpetas del usuario.
     if std::env::var_os("LUMBRA_DATA").is_some() { return data_dir().join("descargas") }
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map_or_else(data_dir, |h| PathBuf::from(h).join(if cfg!(target_os = "macos") { "Movies" } else { "Videos" })).join("Lumbra")
@@ -170,7 +171,7 @@ impl App {
 
     pub fn download_folder(&self) -> String { folder(self).to_string_lossy().into_owned() }
     pub fn pick_folder(self: &Rc<Self>) {
-        self.task(async { tokio::task::spawn_blocking(|| rfd::FileDialog::new().pick_folder()).await.ok().flatten() }, |a, p| if let Some(p) = p {
+        self.task(async { tokio::task::spawn_blocking(crate::files::folder).await.ok().flatten() }, |a, p| if let Some(p) = p {
             let _ = a.store.set_setting(1, "download-dir", &p.to_string_lossy().into_owned());
             a.show_settings();
         });

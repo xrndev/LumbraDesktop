@@ -88,6 +88,7 @@ export component Field inherits Rectangle {
     callback edited(string);
     callback leave(bool);
     public function take() { input.focus(); input.select-all(); }
+    public function paste() { input.select-all(); input.paste(); }
     height: 50px;
     border-radius: 25px;
     background: Theme.surface;

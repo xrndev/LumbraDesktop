@@ -25,8 +25,13 @@ serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 sha2 = "0.11"
 sys-locale = "0.3"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 rfd = { version = "0.17", default-features = false }
 keyring = { version = "3", default-features = false, features = ["windows-native", "apple-native"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+webbrowser = "1"
 
 [build-dependencies]
 slint-build.workspace = true

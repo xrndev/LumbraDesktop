@@ -1,0 +1,131 @@
+import { Theme, Icons } from "theme.slint";
+import { Icon, RoundButton, Button, Spinner } from "widgets.slint";
+import { TouchChip } from "touch.slint";
+import { TrackList } from "player.slint";
+import { Ui, Playback, Cast } from "backend.slint";
+
+component Tool inherits Rectangle {
+    in property <string> icon; in property <string> text;
+    callback clicked;
+    accessible-role: button; accessible-label: root.text; accessible-action-default => { root.clicked(); }
+    height: 54px; horizontal-stretch: 1; border-radius: 14px; background: ta.pressed ? #ffffff24 : transparent;
+    Icon { y: 6px; width: 22px; path: root.icon; }
+    Text { y: 33px; width: parent.width - 4px; text: root.text; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; overflow: elide; }
+    ta := TouchArea { clicked => { Ui.user-active(); root.clicked(); } }
+}
+
+// Reproductor para el dedo. Nada opaco a pantalla completa: el vídeo se dibuja debajo.
+export component TouchPlayer inherits Rectangle {
+    in property <length> top; in property <length> bottom; in property <length> left; in property <length> right;
+    property <bool> panel; property <int> side;
+    property <bool> wide: root.width > root.height;
+    property <bool> shown: Ui.controls || Playback.paused || seek.pressed || Playback.tv != "";
+    property <length> edge: 20px;
+    // Dónde quedaría al soltar la barra.
+    property <float> at: seek.pressed ? clamp(seek.mouse-x / seek.width, 0, 1) : Playback.duration > 0 ? clamp(Playback.position / Playback.duration, 0, 1) : 0;
+    property <bool> covered: Cast.open;
+    changed covered => { if (!self.covered) { scope.focus(); } }
+    init => { scope.focus(); Ui.user-active(); }
+    pure function two(n: int) -> string { return n < 10 ? "0" + n : n; }
+    pure function clock(s: int) -> string { return s >= 3600 ? floor(s / 3600) + ":" + two(floor(mod(s, 3600) / 60)) + ":" + two(mod(s, 60)) : floor(s / 60) + ":" + two(mod(s, 60)); }
+    scope := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Back || e.text == Key.Escape || e.text == Key.Backspace) {
+                if (root.panel) { root.panel = false; } else if (Playback.next-in >= 0) { Playback.stay(); } else { Ui.back(); }
+                return accept;
+            }
+            if (e.text == " " || e.text == Key.Return) { Playback.toggle(); return accept; }
+            reject
+        }
+    }
+    pinch := ScaleRotateGestureHandler {
+        property <float> last;
+        updated => { self.last = self.scale; }
+        ended => { if (self.last > 1.08) { Playback.tweak("fit-fill"); } else if (self.last < 0.93 && self.last > 0) { Playback.tweak("fit-auto"); } self.last = 0; }
+        // Un toque enseña u oculta los controles; dos en un lado saltan diez segundos.
+        TouchArea {
+            property <bool> was-shown;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.was-shown = root.shown; } }
+            clicked => { if (root.panel) { root.panel = false; } else if (self.was-shown) { Ui.controls = false; } else { Ui.user-active(); } }
+            double-clicked => {
+                if (self.mouse-x < self.width * 0.35) { Playback.seek-by(-10); } else if (self.mouse-x > self.width * 0.65) { Playback.seek-by(10); } else { Playback.tweak("fit"); }
+            }
+        }
+    }
+    if Playback.tv != "": Rectangle {
+        background: Theme.bg;
+        Icon { y: parent.height / 2 - 150px; path: Icons.cast; width: 48px; tint: Theme.ember; }
+        Text { y: parent.height / 2 - 92px; width: parent.width - 60px; horizontal-alignment: center; text: @tr("Viéndose en {}", Playback.tv); color: Theme.text; font-size: 20px; font-weight: 800; overflow: elide; }
+        Button { y: parent.height / 2 + 56px; width: self.min-width; text: @tr("Seguir viendo aquí"); clicked => { Cast.leave(); } }
+    }
+    Rectangle {
+        opacity: root.shown && !root.panel ? 1 : 0; visible: self.opacity > 0;
+        animate opacity { duration: Theme.smooth; }
+        Rectangle { y: 0; height: root.top + 110px; background: @linear-gradient(180deg, #000000d0 0%, #00000000 100%); }
+        Rectangle { y: parent.height - self.height; height: root.bottom + 190px; background: @linear-gradient(0deg, #000000f0 0%, #00000000 100%); }
+        Rectangle {
+            x: root.left + 8px; y: root.top + 6px; width: 48px; height: 48px;
+            accessible-role: button; accessible-label: @tr("Cerrar"); accessible-action-default => { Ui.back(); }
+            Icon { path: Icons.left; width: 26px; }
+            TouchArea { clicked => { Ui.back(); } }
+        }
+        Text { x: root.left + 60px; y: root.top + 6px; width: parent.width - self.x - root.right - 20px; height: 48px; vertical-alignment: center; text: Playback.title; color: Theme.text; font-size: 17px; font-weight: 700; overflow: elide; }
+        HorizontalLayout {
+            width: self.preferred-width; height: 80px; spacing: root.wide ? 54px : 34px; y: (parent.height - self.height) / 2;
+            VerticalLayout { alignment: center; RoundButton { width: 56px; background: #00000070; icon: Icons.back; label: @tr("Retroceder 10 segundos"); clicked => { Ui.user-active(); Playback.seek-by(-10); } } }
+            VerticalLayout { alignment: center; RoundButton { width: 76px; primary: true; icon: Playback.paused ? Icons.play : Icons.pause; label: Playback.paused ? @tr("Reproducir") : @tr("Pausar"); clicked => { Ui.user-active(); Playback.toggle(); } } }
+            VerticalLayout { alignment: center; RoundButton { width: 56px; background: #00000070; icon: Icons.forward; label: @tr("Avanzar 10 segundos"); clicked => { Ui.user-active(); Playback.seek-by(10); } } }
+        }
+        Text { x: root.left + root.edge; y: line.y - 16px; text: seek.pressed ? root.clock(root.at * Playback.duration) : Playback.position-text; color: Theme.text; font-size: 13px; font-weight: 600; }
+        Text { x: parent.width - self.width - root.right - root.edge; y: line.y - 16px; text: Playback.duration-text; color: #d8d0ca; font-size: 13px; font-weight: 600; }
+        line := Rectangle {
+            x: root.left + root.edge; y: parent.height - root.bottom - 106px; width: parent.width - root.left - root.right - 2 * root.edge; height: 40px;
+            Rectangle { height: 5px; border-radius: 3px; background: #ffffff40; Rectangle { x: 0; width: parent.width * root.at; border-radius: 3px; background: Theme.accent; } }
+            Rectangle { x: parent.width * root.at - self.width / 2; width: seek.pressed ? 22px : 15px; height: self.width; border-radius: self.width / 2; background: Theme.gold; }
+            seek := TouchArea {
+                moved => { Ui.user-active(); }
+                pointer-event(e) => { if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) { Playback.seek-to(clamp(self.mouse-x / self.width, 0, 1) * Playback.duration); } }
+            }
+        }
+        HorizontalLayout {
+            x: root.left + 10px; y: parent.height - root.bottom - 64px; width: parent.width - root.left - root.right - 20px; height: 54px; spacing: 2px;
+            Tool { icon: Icons.tracks; text: @tr("Audio y texto"); clicked => { root.panel = true; } }
+            if Playback.tv == "": Tool { icon: Icons.fullscreen; text: Playback.fit; clicked => { Playback.tweak("fit"); } }
+            if Playback.tv == "": Tool { icon: Icons.turn; text: @tr("Girar"); clicked => { Ui.turn(!root.wide); } }
+            if Playback.tv == "": Tool { icon: Icons.cast; text: @tr("Tele"); clicked => { Cast.find(); } }
+            if Playback.has-next: Tool { icon: Icons.forward; text: @tr("Siguiente"); clicked => { Playback.next(); } }
+        }
+    }
+    if Playback.buffering && Playback.tv == "" && !root.shown: Spinner { }
+    if Playback.skip != "" && Playback.next-in < 0 && !root.panel && Playback.tv == "": Button { x: parent.width - self.width - root.right - root.edge; y: parent.height - root.bottom - (root.shown ? 176px : 70px); width: self.min-width; primary: true; icon: Icons.forward; text: Playback.skip; clicked => { Playback.skip-now(); } }
+    if Playback.next-in >= 0 && !root.panel && Playback.tv == "": Rectangle {
+        x: parent.width - self.width - root.right - 14px; y: parent.height - self.height - root.bottom - (root.shown ? 128px : 20px); width: min(380px, parent.width - 28px); height: 136px; border-radius: 20px; background: #141216f5;
+        TouchArea {}
+        Text { x: 18px; y: 14px; text: Playback.next-in > 0 ? @tr("Siguiente episodio en {}", Playback.next-in) : @tr("Siguiente episodio"); color: Theme.gold; font-size: 13px; font-weight: 700; }
+        Text { x: 18px; y: 36px; width: parent.width - 36px; text: Playback.next-title; color: Theme.text; font-size: 16px; font-weight: 700; overflow: elide; }
+        HorizontalLayout {
+            x: 16px; y: 74px; width: self.preferred-width; height: 46px; spacing: 8px;
+            Button { primary: true; icon: Icons.play; text: @tr("Ver ahora"); clicked => { Playback.next(); } }
+            Button { text: @tr("Quedarme aquí"); clicked => { Playback.stay(); } }
+        }
+    }
+    // De lado en horizontal y abajo en vertical.
+    if root.panel: Rectangle {
+        x: root.wide ? parent.width - self.width : 0px; y: parent.height - self.height;
+        width: root.wide ? min(420px, parent.width * 0.55) + root.right : parent.width; height: root.wide ? parent.height : min(parent.height * 0.6, 520px);
+        background: #141216f5; border-top-left-radius: 22px; border-top-right-radius: root.wide ? 0px : 22px;
+        TouchArea {}
+        HorizontalLayout {
+            x: 14px; y: (root.wide ? root.top : 0px) + 14px; width: self.preferred-width; height: 40px; spacing: 6px;
+            TouchChip { text: @tr("Audio"); active: root.side == 0; clicked => { root.side = 0; } }
+            TouchChip { text: @tr("Subtítulos"); active: root.side == 1; clicked => { root.side = 1; } }
+            TouchChip { text: @tr("Ajustes"); active: root.side == 2; clicked => { root.side = 2; } }
+        }
+        RoundButton { x: parent.width - self.width - root.right - 10px; y: (root.wide ? root.top : 0px) + 14px; width: 40px; icon: Icons.close; label: @tr("Cerrar"); clicked => { root.panel = false; } }
+        TrackList {
+            x: 8px; y: (root.wide ? root.top : 0px) + 66px; width: parent.width - root.right - 16px; height: parent.height - self.y - root.bottom - 8px; pick: -1;
+            tracks: root.side == 0 ? Playback.audio : root.side == 1 ? Playback.subtitles : Playback.tweaks;
+            picked(id) => { if (root.side == 0) { Playback.pick-audio(id); } else if (root.side == 1) { Playback.pick-subtitle(id); } else { Playback.tweak(id); } }
+        }
+    }
+}

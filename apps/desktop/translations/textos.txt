@@ -231,3 +231,25 @@ Ventana flotante | = | Floating window | Janela flutuante | Fenêtre flottante |
 Ventana normal | = | Normal window | Janela normal | Fenêtre normale | Finestra normale | Normales Fenster
 Aún no has descargado nada | = | You haven't downloaded anything yet | Você ainda não baixou nada | Vous n'avez encore rien téléchargé | Non hai ancora scaricato nulla | Du hast noch nichts heruntergeladen
 Abre una película o un episodio y pulsa Descargar para verlo sin conexión. | = | Open a film or episode and choose Download to watch it offline. | Abra um filme ou episódio e escolha Baixar para ver sem conexão. | Ouvrez un film ou un épisode et choisissez Télécharger pour le regarder hors ligne. | Apri un film o un episodio e scegli Scarica per vederlo offline. | Öffne einen Film oder eine Folge und wähle Herunterladen, um offline zu schauen.
+Pasar a otro dispositivo | = | Move to another device | Passar para outro dispositivo | Transférer vers un autre appareil | Passa a un altro dispositivo | Auf ein anderes Gerät übertragen
+Copia perfiles, addons y claves por tu red. Pulsa para ver el código. | = | Copies profiles, addons and keys over your network. Press to see the code. | Copia perfis, addons e chaves pela sua rede. Toque para ver o código. | Copie profils, addons et clés sur votre réseau. Appuyez pour voir le code. | Copia profili, addon e chiavi sulla tua rete. Premi per vedere il codice. | Kopiert Profile, Addons und Schlüssel über dein Netzwerk. Drücken, um den Code zu sehen.
+Traer de otro dispositivo | = | Bring from another device | Trazer de outro dispositivo | Récupérer d'un autre appareil | Importa da un altro dispositivo | Von einem anderen Gerät holen
+Escribe el código que enseña. Sustituye los datos de este. | = | Enter the code it shows. Replaces the data on this one. | Digite o código que ele mostra. Substitui os dados deste. | Saisissez le code affiché. Remplace les données de celui-ci. | Scrivi il codice mostrato. Sostituisce i dati di questo. | Gib den angezeigten Code ein. Ersetzt die Daten auf diesem Gerät.
+Copiado en el otro dispositivo | = | Copied to the other device | Copiado no outro dispositivo | Copié sur l'autre appareil | Copiato sull'altro dispositivo | Auf das andere Gerät kopiert
+Copiando… | = | Copying… | Copiando… | Copie en cours… | Copia in corso… | Wird kopiert…
+Ese código no es correcto | = | That code isn't right | Esse código não está correto | Ce code n'est pas correct | Il codice non è corretto | Dieser Code ist nicht richtig
+No se encuentra el otro dispositivo. Usa la misma red y deja el código a la vista. | = | Can't find the other device. Use the same network and keep the code on screen. | O outro dispositivo não foi encontrado. Use a mesma rede e deixe o código na tela. | Autre appareil introuvable. Utilisez le même réseau et gardez le code affiché. | Altro dispositivo non trovato. Usa la stessa rete e lascia il codice visibile. | Das andere Gerät wurde nicht gefunden. Nutze dasselbe Netzwerk und lass den Code angezeigt.
+Pegar | = | Paste | Colar | Coller | Incolla | Einfügen
+Más | = | More | Mais | Plus | Altro | Mehr
+Volver | = | Back | Voltar | Retour | Indietro | Zurück
+Borrar | = | Clear | Limpar | Effacer | Cancella | Löschen
+Ver ficha | = | View details | Ver detalhes | Voir la fiche | Vedi scheda | Details ansehen
+Nuevo perfil | = | New profile | Novo perfil | Nouveau profil | Nuovo profilo | Neues Profil
+Añadir addon o plugin | Agregar addon o plugin | Add addon or plugin | Adicionar addon ou plugin | Ajouter un addon ou plugin | Aggiungi addon o plugin | Addon oder Plugin hinzufügen
+Tamaño de la imagen | = | Picture size | Tamanho da imagem | Taille de l'image | Dimensione immagine | Bildgröße
+Rellenar | = | Fill | Preencher | Remplir | Riempi | Ausfüllen
+Original | = | = | = | = | Originale | =
+Audio y texto | = | Audio & text | Áudio e texto | Audio et texte | Audio e testo | Audio & Text
+Girar | = | Rotate | Girar | Pivoter | Ruota | Drehen
+Tele | = | TV | TV | Télé | TV | TV
+Siguiente | = | Next | Próximo | Suivant | Successivo | Weiter

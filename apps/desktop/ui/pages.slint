@@ -30,6 +30,8 @@ component Screen inherits Rectangle {
 
 export component HomePage inherits Screen {
     property <Poster> current: Catalog.home[Catalog.home-row].items[Catalog.home-col];
+    // Móvil tumbado: sin sinopsis, para que quepan las carátulas.
+    property <bool> low: root.height < 480px;
     key(t) => { if (t == "v" && Catalog.home[Catalog.home-row].more) { Catalog.browse(Catalog.home-row); return true; } return rails.key(t); }
     Rectangle {
         x: parent.width - self.width; y: 0; width: 60%; height: 380px; clip: true;
@@ -37,11 +39,11 @@ export component HomePage inherits Screen {
         Rectangle { background: @linear-gradient(90deg, Theme.bg 0%, Theme.clear 75%); }
         Rectangle { background: @linear-gradient(0deg, Theme.bg 0%, Theme.clear 80%); }
     }
-    Text { x: Theme.gutter; y: 22px; width: 60%; height: 118px; vertical-alignment: bottom; text: root.current.title; color: Theme.text; font-size: root.current.title.character-count > 24 ? 38px : 48px; font-weight: 800; wrap: word-wrap; overflow: elide; }
-    Text { x: Theme.gutter; y: 146px; text: root.current.year; color: Theme.gold; font-size: 16px; font-weight: 600; }
-    Text { x: Theme.gutter; y: 174px; width: min(620px, parent.width * 0.52); height: 66px; text: Catalog.hero-text; color: #cfc6c0; font-size: 15px; wrap: word-wrap; overflow: elide; }
+    Text { x: Theme.gutter; y: root.low ? 0px : 22px; width: 60%; height: root.low ? 66px : 118px; vertical-alignment: bottom; text: root.current.title; color: Theme.text; font-size: root.current.title.character-count > 24 ? 38px : 48px; font-weight: 800; wrap: word-wrap; overflow: elide; }
+    Text { x: Theme.gutter; y: root.low ? 70px : 146px; text: root.current.year; color: Theme.gold; font-size: 16px; font-weight: 600; }
+    if !root.low: Text { x: Theme.gutter; y: 174px; width: min(620px, parent.width * 0.52); height: 66px; text: Catalog.hero-text; color: #cfc6c0; font-size: 15px; wrap: word-wrap; overflow: elide; }
     rails := Rails {
-        y: 264px; height: parent.height - self.y;
+        y: root.low ? 100px : 264px; height: parent.height - self.y;
         page: Page.home; rails: Catalog.home; sel-row <=> Catalog.home-row; sel-col <=> Catalog.home-col;
         active: !Ui.nav;
     }
@@ -129,7 +131,16 @@ export component DetailsPage inherits Screen {
     // Zona con el foco: 0 botones, 1 acciones, 2 temporadas, 3 episodios
     property <int> zone; property <int> action; property <bool> mark; property <int> button; property <int> pick; property <int> chip;
     property <length> row-h: 92px;
+    // Móvil tumbado: la ficha no cabe con los episodios, así que se desplaza todo junto.
+    property <bool> low: root.height < 480px;
+    function follow() {
+        if (!root.low) { return; }
+        sheet.content-y = root.zone < 2 ? 0px : min(0px, max(root.height - sheet.content-height, root.zone == 2 ? 12px - root.below : (root.height - root.row-h) / 2 - root.below - 50px - root.pick * root.row-h));
+    }
+    changed zone => { follow(); }
+    changed pick => { follow(); }
     function reveal() {
+        if (root.low) { return; }
         list.content-y = min(0px, max(-root.pick * root.row-h + (list.visible-height - root.row-h) / 2, list.visible-height - Details.episodes.length * root.row-h));
     }
     function season(by: int) {
@@ -159,6 +170,11 @@ export component DetailsPage inherits Screen {
         Rectangle { background: @linear-gradient(90deg, Theme.bg 0%, Theme.clear 70%); }
         Rectangle { background: @linear-gradient(0deg, Theme.bg 0%, Theme.clear 70%); }
     }
+    // Las temporadas van debajo de la ficha, mida lo que mida.
+    property <length> below: max(info.y + info.preferred-height + 22px, root.low ? 0px : min(400px, root.height * 0.49));
+    sheet := Flickable {
+    content-width: self.width; interactive: root.low;
+    content-height: root.low && Details.item.series ? root.below + 62px + Details.episodes.length * root.row-h : root.low ? max(self.height, root.below) : self.height;
     info := VerticalLayout {
         x: Theme.gutter; y: root.height < 700px ? 24px : 56px; width: min(680px, root.width - 2 * Theme.gutter); height: self.preferred-height; spacing: 14px;
         Text { text: Details.item.title; color: Theme.text; font-size: root.height < 700px ? 34px : 46px; font-weight: 800; wrap: word-wrap; }
@@ -169,7 +185,7 @@ export component DetailsPage inherits Screen {
             if Details.item.runtime != "": Text { text: Details.item.runtime; color: Theme.text; font-size: 15px; }
             Text { text: Details.item.genres; color: Theme.muted; font-size: 15px; }
         }
-        Text { text: Details.item.description; color: #ddd5cf; font-size: 16px; wrap: word-wrap; overflow: elide; max-height: Details.item.series ? 88px : 200px; }
+        Text { text: Details.item.description; color: #ddd5cf; font-size: 16px; wrap: word-wrap; overflow: elide; max-height: root.low ? 64px : Details.item.series ? 88px : 200px; }
         if Details.item.cast != "" && !Details.item.series: Text { text: Details.item.cast; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
         HorizontalLayout {
             spacing: 14px; alignment: start; padding-top: 6px;
@@ -185,8 +201,6 @@ export component DetailsPage inherits Screen {
             for a[i] in Details.actions: Chip { text: a.name; active: a.active; focused: root.zone == 1 && root.action == i && !Ui.nav; clicked => { root.zone = 1; root.action = i; Details.action(a.id); } }
         }
     }
-    // Las temporadas van debajo de la ficha, mida lo que mida.
-    property <length> below: max(info.y + info.preferred-height + 22px, min(400px, root.height * 0.49));
     if Details.loading: Spinner { x: Theme.gutter; y: root.below + 20px; }
     if Details.item.series: HorizontalLayout {
         x: Theme.gutter - max(0, root.chip - 6) * 130px; y: root.below; spacing: 10px; width: self.preferred-width;
@@ -196,7 +210,7 @@ export component DetailsPage inherits Screen {
         }
     }
     list := ListView {
-        x: Theme.gutter - 12px; y: root.below + 50px; width: parent.width - 2 * Theme.gutter + 24px; height: parent.height - self.y - 12px;
+        x: Theme.gutter - 12px; y: root.below + 50px; width: parent.width - 2 * Theme.gutter + 24px; height: root.low ? max(1px, Details.episodes.length * root.row-h) : root.height - self.y - 12px;
         visible: Details.item.series;
         for e[i] in Details.episodes: Rectangle {
             height: root.row-h;
@@ -220,6 +234,7 @@ export component DetailsPage inherits Screen {
                 }
             }
         }
+    }
     }
 }
 
@@ -264,9 +279,10 @@ export component SourcesPage inherits Screen {
                 Text { x: 18px; y: 46px; width: 74px; text: s.size; color: Theme.muted; font-size: 13px; }
                 service := Text { x: 104px; y: 14px; text: s.debrid; color: s.cached == 1 ? Theme.gold : s.cached == 2 ? Theme.ember : Theme.muted; font-size: 15px; font-weight: 700; }
                 Text { x: 104px + (s.debrid == "" ? 0px : service.preferred-width + 10px); y: 14px; width: parent.width - self.x - 270px; text: s.title; color: Theme.text; font-size: 15px; font-weight: 600; overflow: elide; }
-                HorizontalLayout { x: 104px; y: 46px; spacing: 7px; alignment: start; for t in s.tags: Badge { tag: t; } }
+                // Si no caben todas las etiquetas, se cortan antes del origen.
+                Rectangle { x: 104px; y: 46px; width: max(0px, where.x - self.x - 14px); height: 26px; clip: true; HorizontalLayout { x: 0; y: 0; width: self.preferred-width; spacing: 7px; for t in s.tags: Badge { tag: t; } } }
                 Text { x: parent.width - self.width - 72px; y: 14px; width: min(self.preferred-width, 190px); text: s.origin; color: Theme.text; font-size: 14px; font-weight: 700; overflow: elide; }
-                HorizontalLayout {
+                where := HorizontalLayout {
                     x: parent.width - self.width - 72px; y: 46px; width: self.preferred-width; height: 24px; spacing: 8px;
                     Text { text: s.tracker; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
                     Text { text: s.seeders; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
@@ -279,7 +295,7 @@ export component SourcesPage inherits Screen {
     }
     if Sources.loading && root.count == 0: Spinner { }
     if !Sources.loading && root.count == 0: VerticalLayout {
-        alignment: center; spacing: 18px; width: 60%;
+        y: 160px; height: parent.height - 200px; alignment: center; spacing: 18px; width: 60%;
         Text { text: @tr("No hay fuentes con estos filtros"); color: Theme.text; font-size: 20px; font-weight: 700; horizontal-alignment: center; }
         Text { text: @tr("Añade addons o plugins de fuentes, o cambia los filtros de arriba."); color: Theme.muted; font-size: 15px; horizontal-alignment: center; wrap: word-wrap; }
         HorizontalLayout { alignment: center; Button { text: @tr("Ir a Addons"); icon: Icons.addons; clicked => { Ui.go(Page.addons); } } }
@@ -308,7 +324,7 @@ export component AddonsPage inherits Screen {
         accepted(t) => { Config.add-addon(t); }
         leave(down) => { if (down) { root.grab(); } else { Ui.back(); } }
     }
-    Button { x: parent.width - Theme.gutter - 134px; y: 126px; width: 134px; primary: true; text: Config.busy ? "…" : @tr("Añadir"); clicked => { Config.add-addon(field.text); } }
+    Button { x: parent.width - Theme.gutter - 134px; y: 126px; width: 134px; primary: true; text: Config.busy ? "…" : field.text == "" ? @tr("Pegar") : @tr("Añadir"); clicked => { if (field.text == "") { field.paste(); } if (field.text != "") { Config.add-addon(field.text); } } }
     list := ListView {
         x: Theme.gutter - 8px; y: 194px; width: parent.width - 2 * Theme.gutter + 16px; height: parent.height - self.y - 12px;
         for a[i] in Config.addons: Rectangle {
@@ -393,9 +409,11 @@ export component ProfilesPage inherits Screen {
         if (t == Key.Return) { Config.pick-profile(pick); return true; }
         return false;
     }
-    Text { y: 90px; text: @tr("¿Quién está viendo?"); color: Theme.text; font-size: 38px; font-weight: 800; }
+    // En un móvil tumbado todo sube para que quepa.
+    property <bool> low: root.height < 480px;
+    Text { y: root.low ? 14px : 90px; text: @tr("¿Quién está viendo?"); color: Theme.text; font-size: 38px; font-weight: 800; }
     HorizontalLayout {
-        x: (parent.width - self.preferred-width) / 2; y: 200px; spacing: 28px;
+        x: (parent.width - self.preferred-width) / 2; y: root.low ? 74px : 200px; spacing: 28px;
         for p[i] in Config.profiles: Rectangle {
             width: 132px; height: 190px;
             accessible-role: button; accessible-label: p.name; accessible-action-default => { Config.pick-profile(i); }
@@ -412,18 +430,18 @@ export component ProfilesPage inherits Screen {
     }
     // Opciones del perfil elegido.
     HorizontalLayout {
-        y: 372px; spacing: 10px; alignment: center;
+        y: root.low ? 236px : 372px; spacing: 10px; alignment: center;
         Chip { text: Config.profiles[root.pick].locked ? @tr("Quitar PIN") : @tr("Poner PIN"); focused: root.zone == 1 && root.option == 0 && !Ui.nav && !field.active; clicked => { Config.edit-profile(root.pick, 0); } }
         if root.pick > 0: Chip { text: @tr("Infantil"); active: Config.profiles[root.pick].kids; focused: root.zone == 1 && root.option == 1 && !Ui.nav && !field.active; clicked => { Config.edit-profile(root.pick, 1); } }
         if root.pick > 0: Chip { text: @tr("Quitar"); focused: root.zone == 1 && root.option == 2 && !Ui.nav && !field.active; clicked => { Config.edit-profile(root.pick, 2); } }
     }
     changed count => { if (root.pick >= root.count) { root.pick = 0; root.zone = 0; root.option = 0; } }
     field := Field {
-        y: 440px; width: 420px; placeholder: @tr("Nombre del nuevo perfil");
+        y: root.low ? 286px : 440px; width: 420px; placeholder: @tr("Nombre del nuevo perfil");
         accepted(t) => { Config.add-profile(t); self.text = ""; root.grab(); }
         leave(d) => { root.grab(); }
     }
-    Text { y: 510px; text: @tr("Cada perfil tiene su biblioteca, su historial y sus ajustes."); color: Theme.muted; font-size: 14px; }
+    Text { y: root.low ? 350px : 510px; text: @tr("Cada perfil tiene su biblioteca, su historial y sus ajustes."); color: Theme.muted; font-size: 14px; }
 }
 
 export component DownloadsPage inherits Screen {

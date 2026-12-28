@@ -8,7 +8,10 @@ use std::time::Duration;
 const AGENT: &str = concat!("Lumbra/", env!("CARGO_PKG_VERSION"));
 
 fn builder() -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
+    let b = reqwest::Client::builder();
+    #[cfg(target_os = "android")]
+    let b = b.tls_certs_only(webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter().filter_map(|c| reqwest::Certificate::from_der(c).ok()));
+    b
         .user_agent(AGENT)
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(25))
@@ -148,4 +151,17 @@ mod tests {
         assert!(matches!(read_limited(c.get(&base).send().await.unwrap(), 99).await, Err(Error::TooLarge)));
         assert_eq!(read_limited(c.get(&base).send().await.unwrap(), 100).await.unwrap().len(), 100);
     }
+}
+
+/// Escribe la misma lista de certificados como fichero, que es como la lee el reproductor.
+#[cfg(target_os = "android")]
+pub fn write_certs(path: &std::path::Path) -> std::io::Result<()> {
+    use base64::Engine;
+    let mut pem = String::new();
+    for c in webpki_root_certs::TLS_SERVER_ROOT_CERTS {
+        pem.push_str("-----BEGIN CERTIFICATE-----\n");
+        for line in base64::engine::general_purpose::STANDARD.encode(c).as_bytes().chunks(64) { pem.push_str(&String::from_utf8_lossy(line)); pem.push('\n'); }
+        pem.push_str("-----END CERTIFICATE-----\n");
+    }
+    std::fs::write(path, pem)
 }

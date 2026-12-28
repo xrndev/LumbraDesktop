@@ -38,8 +38,9 @@ fn main() {
         .with_default_translation_context(slint_build::DefaultTranslationContext::None)
         .with_bundled_translations(out);
     slint_build::compile_with_config("ui/app.slint", config).expect("error al compilar la interfaz");
+    // Al compilar para Android desde Windows no hay recursos de Windows.
     #[cfg(windows)]
-    {
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|o| o == "windows") {
         println!("cargo:rerun-if-changed=assets/icon.ico");
         winresource::WindowsResource::new().set_icon("assets/icon.ico").set("ProductName", "Lumbra").set("FileDescription", "Lumbra").compile().expect("icono");
     }

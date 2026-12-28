@@ -16,6 +16,7 @@ pub mod store;
 pub mod time;
 pub mod tmdb;
 pub mod trakt;
+pub mod transfer;
 pub mod update;
 pub mod voice;
 

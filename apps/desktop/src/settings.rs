@@ -29,6 +29,7 @@ pub struct Settings {
     pub subtitle_scale: u32,
     pub subtitle_box: bool,
     pub auto_next: bool,
+    pub fit: crate::fit::Fit,
     pub external_player: String,
     pub volume: f32,
     pub sources: Preferences,
@@ -40,7 +41,7 @@ impl Default for Settings {
         Self {
             language: language.into(), oled: false, platforms: true, services: platforms::DEFAULT.map(Into::into).into(),
             auto_source: true, skip: Skip::Ask, subtitle_color: COLORS[0].into(), audio, audio2: None, subtitles: audio,
-            subtitle_scale: 100, subtitle_box: false, auto_next: true, external_player: String::new(), volume: 100.0,
+            subtitle_scale: 100, subtitle_box: false, auto_next: true, fit: Default::default(), external_player: String::new(), volume: 100.0,
             sources: Preferences::default(),
         }
     }
@@ -92,7 +93,7 @@ pub fn cycle<T: PartialEq + Clone>(options: &[T], current: &T, by: i32) -> T {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Key {
-    Group, Language, Oled, Platforms, Services, Update, AutoSource, Voice, Skip, SubtitleColor, Backup, Restore, Trakt, TraktId, TraktSecret, Audio, Audio2, Only, MaxResolution, MaxSize, Cam, Cached,
+    Group, Language, Oled, Platforms, Services, Update, AutoSource, Voice, Skip, SubtitleColor, Backup, Restore, Give, Take, Trakt, TraktId, TraktSecret, Audio, Audio2, Only, MaxResolution, MaxSize, Cam, Cached,
     Subtitles, SubtitleSize, SubtitleBox, AutoNext, External, Folder, Donate, Debrid(Service), Tmdb,
 }
 
@@ -102,11 +103,32 @@ pub const DONATE: Option<&str> = option_env!("LUMBRA_DONATE");
 pub fn secret_name(s: Service) -> &'static str {
     match s { Service::RealDebrid => "real-debrid", Service::TorBox => "torbox", Service::Premiumize => "premiumize", Service::AllDebrid => "alldebrid" }
 }
+#[cfg(target_os = "android")]
+mod vault {
+    //! En Android la carpeta privada de la aplicación es inaccesible para las demás.
+    use std::path::PathBuf;
+    fn path(name: &str) -> PathBuf { crate::app::data_dir().join("claves").join(name) }
+    pub fn get(name: &str) -> Option<String> { std::fs::read_to_string(path(name)).ok() }
+    pub fn set(name: &str, value: &str) -> std::io::Result<()> {
+        let p = path(name);
+        if value.is_empty() { return match std::fs::remove_file(p) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e), _ => Ok(()) } }
+        std::fs::create_dir_all(p.with_file_name(""))?;
+        std::fs::write(p, value)
+    }
+}
+#[cfg(target_os = "android")]
+pub fn secret(name: &str) -> Option<String> { vault::get(name).filter(|s| !s.is_empty()) }
+#[cfg(target_os = "android")]
+pub fn set_secret(name: &str, value: &str) -> std::io::Result<()> { vault::set(name, value) }
+
 /// Las pruebas con guion nunca leen ni tocan las claves del usuario.
+#[cfg(not(target_os = "android"))]
 const VAULT: &str = if cfg!(feature = "guion") { "Lumbra-pruebas" } else { "Lumbra" };
+#[cfg(not(target_os = "android"))]
 pub fn secret(name: &str) -> Option<String> {
     keyring::Entry::new(VAULT, name).ok()?.get_password().ok().filter(|s| !s.is_empty())
 }
+#[cfg(not(target_os = "android"))]
 pub fn set_secret(name: &str, value: &str) -> Result<(), keyring::Error> {
     let e = keyring::Entry::new(VAULT, name)?;
     if value.is_empty() {

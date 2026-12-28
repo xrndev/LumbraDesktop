@@ -96,6 +96,24 @@ pub fn start(app: &Rc<App>) -> Option<Timer> {
                 }
                 until = Instant::now() + Duration::from_millis(110);
             }
+            // Dedo: "drag x1 y1 x2 y2" arrastra en diez pasos.
+            "drag" => {
+                let n: Vec<f32> = arg.split(' ').filter_map(|v| v.parse().ok()).collect();
+                let &[x1, y1, x2, y2] = n.as_slice() else { log += &format!("faltan coordenadas: {step}\n"); return };
+                let button = slint::platform::PointerEventButton::Left;
+                let at = |k: f32| slint::LogicalPosition::new(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k);
+                app.ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(0.0) });
+                app.ui.window().dispatch_event(WindowEvent::PointerPressed { position: at(0.0), button });
+                steps.push_front(format!("up {x2} {y2}"));
+                for i in (1..=10).rev() { let p = at(i as f32 / 10.0); steps.push_front(format!("to {} {}", p.x, p.y)); }
+            }
+            "to" | "up" => {
+                let n: Vec<f32> = arg.split(' ').filter_map(|v| v.parse().ok()).collect();
+                let &[x, y] = n.as_slice() else { return };
+                let position = slint::LogicalPosition::new(x, y);
+                app.ui.window().dispatch_event(if cmd == "to" { WindowEvent::PointerMoved { position } } else { WindowEvent::PointerReleased { position, button: slint::platform::PointerEventButton::Left } });
+                until = Instant::now() + Duration::from_millis(16);
+            }
             "text" => for c in arg.chars() { send(c.to_string().into()) },
             "shot" => match app.ui.window().take_snapshot() {
                 Ok(b) => { let _ = image::save_buffer(out.join(format!("{arg}.png")), b.as_bytes(), b.width(), b.height(), image::ExtendedColorType::Rgba8); }

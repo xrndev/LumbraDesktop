@@ -106,6 +106,19 @@ impl App {
         if let Err(e) = self.player.load(&url) { self.say(e.to_string().into()) }
     }
 
+    /// Sin ventana no hay dónde dibujar: se para y queda pendiente de abrirse, en pausa, en el mismo punto.
+    #[cfg(target_os = "android")]
+    pub fn suspend(&self) {
+        if self.page() != Page::Player || self.casting() || self.waiting.borrow().is_some() { return }
+        let Some(url) = self.watching() else { return };
+        self.save_position();
+        let at = { let mut st = self.st.borrow_mut(); let Some(p) = &mut st.playing else { return }; p.chosen = false; p.position };
+        let _ = self.player.set("pause", "yes");
+        let _ = self.player.stop();
+        let _ = self.player.set("start", &format!("{at:.0}"));
+        *self.waiting.borrow_mut() = Some(url);
+    }
+
     // ---- Ventana flotante ----
     pub fn float(&self) {
         let u = self.ui.global::<Ui>();
@@ -189,6 +202,11 @@ impl App {
         *self.waiting.borrow_mut() = Some(url.into());
         { let st = &mut *self.st.borrow_mut(); for s in [&mut st.home, &mut st.search, &mut st.library, &mut st.browse] { s.release() } }
         self.show(Page::Player);
+        crate::awake::set(true);
+        crate::awake::screen(crate::awake::Screen::Video { wide: true });
+        self.eye.reset();
+        self.show_fit();
+        self.fitting.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(400), || if let Some(a) = crate::app::app() { a.refit() });
         if self.video_ready.get() { self.load_waiting() } else { self.ui.window().request_redraw() }
 
         if id.is_empty() { return }
@@ -236,7 +254,7 @@ impl App {
                 g.set_duration_text(clock(d).into());
                 if let Some(p) = &mut self.st.borrow_mut().playing { p.duration = d }
             }
-            Event::Paused(p) => { g.set_paused(p); if p { self.save_position() } }
+            Event::Paused(p) => { g.set_paused(p); crate::awake::set(!p && self.page() == Page::Player); if p { self.save_position() } }
             Event::Buffering(b) => g.set_buffering(b),
             Event::EndFile { finished, error } => {
                 if self.page() != Page::Player || !(finished || error.is_some()) { return }
@@ -333,6 +351,7 @@ impl App {
             row("faster", t.get_faster(), speed.clone()), row("slower", t.get_slower(), speed),
             row("later", t.get_sub_later(), delay.clone()), row("sooner", t.get_sub_sooner(), delay),
             row("bigger", t.get_sub_bigger(), format!("{scale} %").into()), row("smaller", t.get_sub_smaller(), format!("{scale} %").into()), row("color", t.get_set_sub_color(), color),
+            row("fit", t.get_fit(), self.ui.global::<Playback>().get_fit()),
         ]));
     }
     pub fn tweak(&self, id: &str) {
@@ -343,6 +362,9 @@ impl App {
                 let _ = self.player.set("speed", &to.to_string());
                 self.say(format!("{to:.2}×").into());
             }
+            "fit" => self.set_fit(None),
+            "fit-fill" => self.set_fit(Some(crate::fit::Fit::Fill)),
+            "fit-auto" => self.set_fit(Some(crate::fit::Fit::Auto)),
             "later" | "sooner" => { let _ = self.player.command(&["add", "sub-delay", if id == "later" { "0.25" } else { "-0.25" }]); }
             _ => {
                 {
@@ -446,6 +468,9 @@ impl App {
     }
     pub fn close_player(self: &Rc<Self>) {
         self.waiting.take();
+        crate::awake::set(false);
+        crate::awake::screen(crate::awake::Screen::Free);
+        self.fitting.stop();
         self.save_position();
         self.leave_tv(false);
         if self.ui.global::<Ui>().get_floating() { self.float() }

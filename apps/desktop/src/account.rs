@@ -4,7 +4,7 @@ use crate::settings::{self, Key};
 use crate::*;
 use lumbra_core::store::{Profile, Progress};
 use lumbra_core::trakt::{self, Seen, Token};
-use lumbra_core::{Error, download, time, update, voice};
+use lumbra_core::{Error, download, time, transfer, update, voice};
 use slint::ComponentHandle;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -117,6 +117,7 @@ impl App {
         match key {
             Key::Services => { self.show_services(); self.ui.global::<Services>().set_open(true) }
             Key::Backup => self.save_backup(),
+            Key::Give => self.give_copy(),
             Key::Restore => if self.sure(key) { self.restore_backup() },
             Key::Trakt => if settings::secret(&token_name(self.st.borrow().profile)).is_none() { self.connect_trakt() } else if self.sure(key) {
                 let _ = settings::set_secret(&token_name(self.st.borrow().profile), "");
@@ -136,7 +137,7 @@ impl App {
         let (y, m, d) = time::date(time::now());
         self.task(async move {
             tokio::task::spawn_blocking(move || {
-                let Some(path) = rfd::FileDialog::new().add_filter("Lumbra", &["json"]).set_file_name(format!("Lumbra-{y}-{m:02}-{d:02}.json")).save_file() else { return Ok(false) };
+                let Some(path) = crate::files::save(&format!("Lumbra-{y}-{m:02}-{d:02}.json")) else { return Ok(false) };
                 std::fs::write(path, store.export()?.to_string()).map_err(|e| Error::Storage(e.to_string()))?;
                 Ok::<_, Error>(true)
             }).await.unwrap_or_else(|e| Err(Error::Storage(e.to_string())))
@@ -146,7 +147,7 @@ impl App {
         let store = self.store.clone();
         self.task(async move {
             tokio::task::spawn_blocking(move || {
-                let Some(path) = rfd::FileDialog::new().add_filter("Lumbra", &["json"]).pick_file() else { return Ok(false) };
+                let Some(path) = crate::files::open() else { return Ok(false) };
                 restore(&store, &path)?;
                 Ok::<_, Error>(true)
             }).await.unwrap_or_else(|e| Err(Error::Storage(e.to_string())))
@@ -172,6 +173,57 @@ impl App {
         self.load_profile();
         self.go(Page::Profiles);
         self.say(self.ui.global::<Str>().get_restore_done());
+    }
+
+    // ---- De un equipo a otro ----
+    /// Enseña un código para que otro equipo copie todo, claves incluidas. Otra pulsación lo retira.
+    fn give_copy(self: &Rc<Self>) {
+        if self.st.borrow_mut().giving.take().is_some() { return }
+        let store = self.store.clone();
+        self.task(async move {
+            let data = tokio::task::spawn_blocking(move || {
+                let keys: serde_json::Map<_, _> = shared_keys().filter_map(|n| Some((n.to_string(), settings::secret(n)?.into()))).collect();
+                Ok::<_, Error>(serde_json::json!({ "copy": store.export()?, "keys": keys }).to_string().into_bytes())
+            }).await.map_err(|e| Error::Storage(e.to_string()))??;
+            transfer::Offer::new(data).await
+        }, |a, r| match r {
+            Ok(offer) => {
+                let (stop, stopped) = tokio::sync::oneshot::channel();
+                let code = offer.code.clone();
+                a.st.borrow_mut().giving = Some((code.clone(), stop));
+                a.show_settings();
+                a.task(async move { tokio::select! { r = offer.wait() => Some(r), _ = stopped => None } }, move |a, r| {
+                    let mine = a.st.borrow().giving.as_ref().is_some_and(|g| g.0 == code);
+                    if mine { a.st.borrow_mut().giving = None }
+                    if let Some(Ok(())) = r { a.say(a.ui.global::<Str>().get_give_done()) }
+                    if a.page() == Page::Settings { a.show_settings() }
+                });
+            }
+            Err(e) => a.say(e.to_string().into()),
+        });
+    }
+    pub fn take_copy(self: &Rc<Self>, code: String) {
+        let store = self.store.clone();
+        self.say(self.ui.global::<Str>().get_take_wait());
+        self.task(async move {
+            let data = transfer::take(&code).await?;
+            tokio::task::spawn_blocking(move || {
+                let all: serde_json::Value = serde_json::from_slice(&data)?;
+                store.snapshot(&data_dir().join("antes-de-restaurar.db"))?;
+                store.import(&all["copy"])?;
+                // Solo las claves conocidas: el nombre no lo decide el otro equipo.
+                for n in shared_keys() { if let Some(v) = all["keys"][n].as_str() { settings::set_secret(n, v).map_err(|e| Error::Storage(e.to_string()))?; } }
+                Ok::<_, Error>(())
+            }).await.map_err(|e| Error::Storage(e.to_string()))?
+        }, |a, r| {
+            let t = a.ui.global::<Str>();
+            match r {
+                Ok(()) => a.reload_everything(),
+                Err(Error::Unauthorized) => a.say(t.get_take_bad()),
+                Err(Error::Network(_) | Error::Timeout) => a.say(t.get_take_net()),
+                Err(e) => a.say(e.to_string().into()),
+            }
+        });
     }
 
     // ---- Trakt ----
@@ -306,6 +358,8 @@ fn restore(store: &lumbra_core::store::Store, path: &std::path::Path) -> Result<
     store.snapshot(&data_dir().join("antes-de-restaurar.db"))?;
     store.import(&copy)
 }
+/// Claves que se copian a otro equipo. Las cuentas de Trakt se conectan en cada uno.
+fn shared_keys() -> impl Iterator<Item = &'static str> { lumbra_core::debrid::Service::ALL.into_iter().map(settings::secret_name).chain(["tmdb", "trakt-id", "trakt-secret"]) }
 pub fn token_name(profile: i64) -> String { format!("trakt-{profile}") }
 fn save_token(profile: i64, t: &Token) -> Result<(), Error> {
     settings::set_secret(&token_name(profile), &serde_json::to_string(t)?).map_err(|e| Error::Storage(e.to_string()))

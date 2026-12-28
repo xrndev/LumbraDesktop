@@ -44,6 +44,8 @@ pub fn library_candidates() -> Vec<PathBuf> {
         "libmpv-2.dll"
     } else if cfg!(target_os = "macos") {
         "libmpv.2.dylib"
+    } else if cfg!(target_os = "android") {
+        "libmpv.so"
     } else {
         "libmpv.so.2"
     };

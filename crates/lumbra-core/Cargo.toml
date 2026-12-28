@@ -15,7 +15,14 @@ rquickjs = { version = "0.15", features = ["futures", "parallel"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 getrandom = "0.4"
 sha2 = "0.11"
+# Ya la usa rustls. Cifra la copia de un equipo a otro.
+aws-lc-rs = { version = "1", default-features = false }
 # Envío a la tele.
 if-addrs = "0.16"
 mdns-sd = "0.23"
 rust_cast = "0.21"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# El certificado de cada web se comprueba con esta lista: la del sistema exige código Java.
+webpki-root-certs = "1"
+base64 = "0.23"

@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Chip, Field } from "widgets.slint";
-import { Lists } from "backend.slint";
+import { Lists, Ui } from "backend.slint";
 
 // Panel de listas: guardar la obra abierta en varias, o crear, renombrar y quitar.
 export component ListsPanel inherits Rectangle {
@@ -31,7 +31,7 @@ export component ListsPanel inherits Rectangle {
     }
     TouchArea { clicked => { Lists.open = false; } }
     Rectangle {
-        width: min(540px, parent.width - 60px); height: min(540px, parent.height - 60px); border-radius: 22px; background: #1b181e;
+        width: min(540px, parent.width - (Ui.touch ? 24px : 60px)); height: min(540px, parent.height - (Ui.touch ? 24px : 60px)); border-radius: 22px; background: #1b181e;
         TouchArea {}
         Text { x: 28px; y: 24px; text: Lists.manage ? @tr("Mis listas") : @tr("Guardar en…"); color: Theme.text; font-size: 24px; font-weight: 800; }
         list := ListView {

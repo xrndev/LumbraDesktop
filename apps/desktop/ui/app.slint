@@ -2,6 +2,8 @@ import { Theme, Icons } from "theme.slint";
 import { Icon } from "widgets.slint";
 import { HomePage, BrowsePage, SearchPage, LibraryPage, DetailsPage, SourcesPage, AddonsPage, SettingsPage, ProfilesPage, DownloadsPage } from "pages.slint";
 import { PlayerPage } from "player.slint";
+import { TouchShell } from "touch.slint";
+import { TouchPlayer } from "touchplayer.slint";
 import { ListsPanel } from "lists.slint";
 import { OptionsPanel, ServicesPanel, PinPanel, CastPanel } from "panels.slint";
 import { Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Str, Downloads, Cast } from "backend.slint";
@@ -30,6 +32,8 @@ component NavBar inherits Rectangle {
     property <int> pick;
     // En ventanas bajas los botones se juntan.
     property <length> step: min(66px, (root.height - 96px) / 8);
+    // En un móvil tumbado solo caben los iconos.
+    property <bool> compact: root.step < 50px;
     background: Theme.bg;
     changed open => { if (self.open) { scope.focus(); } }
     scope := FocusScope {
@@ -52,8 +56,8 @@ component NavBar inherits Rectangle {
         accessible-action-default => { Ui.go(item.page); }
         background: Ui.nav && root.pick == i ? Theme.raised : nt.has-hover ? Theme.surface : transparent;
         border-width: Ui.nav && root.pick == i ? 2px : 0px; border-color: Theme.ember;
-        Icon { y: (root.step - 44px) / 2; path: item.icon; tint: here ? Theme.ember : Theme.muted; }
-        Text { y: (root.step - 44px) / 2 + 29px; text: item.label; width: parent.width; horizontal-alignment: center; overflow: elide; color: here ? Theme.text : Theme.muted; font-size: 11px; font-weight: 600; }
+        Icon { y: root.compact ? (parent.height - self.height) / 2 : (root.step - 44px) / 2; path: item.icon; tint: here ? Theme.ember : Theme.muted; }
+        if !root.compact: Text { y: (root.step - 44px) / 2 + 29px; text: item.label; width: parent.width; horizontal-alignment: center; overflow: elide; color: here ? Theme.text : Theme.muted; font-size: 11px; font-weight: 600; }
         nt := TouchArea { mouse-cursor: pointer; clicked => { Ui.nav = false; Ui.go(item.page); } }
     }
 }
@@ -61,12 +65,12 @@ component NavBar inherits Rectangle {
 export component AppWindow inherits Window {
     title: "Lumbra";
     icon: @image-url("../assets/icon.svg");
-    preferred-width: 1360px; preferred-height: 820px; min-width: Ui.floating ? 300px : 860px; min-height: Ui.floating ? 170px : 560px;
+    preferred-width: 1360px; preferred-height: 820px; min-width: Ui.floating || Ui.touch ? 300px : 860px; min-height: Ui.floating || Ui.touch ? 170px : 560px;
     always-on-top: Ui.floating;
     background: black;
     default-font-size: 15px;
     // Carátulas que caben en una fila; Rust lo usa para repartir la cuadrícula.
-    out property <int> columns: max(1, floor((root.width - Theme.nav - Theme.gutter) / (Theme.card-w + Theme.gap)));
+    out property <int> columns: Ui.touch ? max(3, floor((root.width - root.safe-area-insets.left - root.safe-area-insets.right - 20px) / 136px)) : max(1, floor((root.width - Theme.nav - Theme.gutter) / (Theme.card-w + Theme.gap)));
 
     FocusScope {
         // Un clic en una zona vacía no debe quitar el teclado a la pantalla.
@@ -76,26 +80,32 @@ export component AppWindow inherits Window {
             if (e.text == "f" || e.text == Key.F11) { Ui.fullscreen(); return accept; }
             reject
         }
-        if Ui.page != Page.player: NavBar { x: 0; width: Theme.nav; }
-        if Ui.page == Page.home: HomePage { x: Theme.nav; width: root.width - Theme.nav; }
-        if Ui.page == Page.browse: BrowsePage { x: Theme.nav; width: root.width - Theme.nav; }
-        if Ui.page == Page.search: SearchPage { x: Theme.nav; width: root.width - Theme.nav; }
-        if Ui.page == Page.library: LibraryPage { x: Theme.nav; width: root.width - Theme.nav; }
-        if Ui.page == Page.details: DetailsPage { x: Theme.nav; width: root.width - Theme.nav; }
-        if Ui.page == Page.sources: SourcesPage { x: Theme.nav; width: root.width - Theme.nav; }
-        if Ui.page == Page.addons: AddonsPage { x: Theme.nav; width: root.width - Theme.nav; }
-        if Ui.page == Page.downloads: DownloadsPage { x: Theme.nav; width: root.width - Theme.nav; }
-        if Ui.page == Page.settings: SettingsPage { x: Theme.nav; width: root.width - Theme.nav; }
-        if Ui.page == Page.profiles: ProfilesPage { x: Theme.nav; width: root.width - Theme.nav; }
-        if Ui.page == Page.player: PlayerPage { }
-        if Lists.open: ListsPanel { }
+        if !Ui.touch && Ui.page != Page.player: NavBar { x: 0; width: Theme.nav; }
+        if !Ui.touch && Ui.page == Page.home: HomePage { x: Theme.nav; width: root.width - Theme.nav; }
+        if !Ui.touch && Ui.page == Page.browse: BrowsePage { x: Theme.nav; width: root.width - Theme.nav; }
+        if !Ui.touch && Ui.page == Page.search: SearchPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if !Ui.touch && Ui.page == Page.library: LibraryPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if !Ui.touch && Ui.page == Page.details: DetailsPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if !Ui.touch && Ui.page == Page.sources: SourcesPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if !Ui.touch && Ui.page == Page.addons: AddonsPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if !Ui.touch && Ui.page == Page.downloads: DownloadsPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if !Ui.touch && Ui.page == Page.settings: SettingsPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if !Ui.touch && Ui.page == Page.profiles: ProfilesPage { x: Theme.nav; width: root.width - Theme.nav; }
+        if !Ui.touch && Ui.page == Page.player: PlayerPage { }
+        if Ui.touch && Ui.page != Page.player: TouchShell {
+            top: root.safe-area-insets.top; bottom: root.safe-area-insets.bottom; left: root.safe-area-insets.left; right: root.safe-area-insets.right;
+            keyboard: root.virtual-keyboard-size.height; columns: root.columns;
+        }
+        if Ui.touch && Ui.page == Page.player: TouchPlayer { top: root.safe-area-insets.top; bottom: root.safe-area-insets.bottom; left: root.safe-area-insets.left; right: root.safe-area-insets.right; }
+        // Los paneles se quedan por encima del teclado del móvil.
+        if Lists.open: ListsPanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
         if Browse.open: OptionsPanel { }
         if Services.open: ServicesPanel { }
-        if Pin.open: PinPanel { }
+        if Pin.open: PinPanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
         if Cast.open: CastPanel { }
     }
     Rectangle {
-        y: root.height - self.height - 34px; width: min(toast.preferred-width + 52px, root.width - 80px); height: 50px; border-radius: 25px;
+        y: root.height - self.height - (Ui.touch ? root.safe-area-insets.bottom + 78px : 34px); width: min(toast.preferred-width + 52px, root.width - (Ui.touch ? 24px : 80px)); height: 50px; border-radius: 25px;
         background: Theme.raised; opacity: Ui.toast == "" ? 0 : 1; visible: self.opacity > 0;
         animate opacity { duration: Theme.smooth; }
         toast := Text { width: min(self.preferred-width, parent.width - 40px); text: Ui.toast; color: Theme.text; font-size: 15px; font-weight: 600; overflow: elide; }

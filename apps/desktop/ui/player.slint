@@ -3,7 +3,7 @@ import { Icon, RoundButton, Button, Spinner } from "widgets.slint";
 import { ListView } from "std-widgets.slint";
 import { Ui, Playback, Track, Cast } from "backend.slint";
 
-component TrackList inherits Rectangle {
+export component TrackList inherits Rectangle {
     in property <string> title;
     in property <[Track]> tracks;
     in property <int> pick;
@@ -12,7 +12,7 @@ component TrackList inherits Rectangle {
     changed pick => { list.content-y = min(0px, max(-root.pick * 50px + (list.visible-height - 50px) / 2, list.visible-height - tracks.length * 50px)); }
     Text { x: 12px; y: 0; text: root.title; color: Theme.ember; font-size: 15px; font-weight: 800; }
     list := ListView {
-        y: 32px; height: parent.height - 32px;
+        y: root.title == "" ? 0px : 32px; height: parent.height - self.y;
         for t[i] in root.tracks: Rectangle {
             height: 50px; border-radius: 12px;
             background: root.active && root.pick == i ? #ffffff26 : ta.has-hover ? #ffffff14 : transparent;
@@ -68,8 +68,11 @@ export component PlayerPage inherits Rectangle {
         mouse-cursor: root.shown ? default : none;
         changed mouse-x => { Ui.user-active(); }
         changed mouse-y => { Ui.user-active(); }
-        clicked => { if (root.panel) { root.panel = false; } else { Playback.toggle(); } }
-        double-clicked => { Ui.fullscreen(); }
+        // Con el dedo, un toque enseña u oculta los controles; con el ratón, pausa.
+        property <bool> was-shown;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.was-shown = root.shown; } }
+        clicked => { if (root.panel) { root.panel = false; } else if (!Ui.mobile) { Playback.toggle(); } else if (self.was-shown) { Ui.controls = false; } else { Ui.user-active(); } }
+        double-clicked => { if (!Ui.mobile) { Ui.fullscreen(); } }
         scroll-event(e) => { Playback.set-volume(max(0, min(100, Playback.volume + (e.delta-y > 0px ? 5 : -5)))); Ui.user-active(); accept }
     }
     if Playback.buffering && Playback.tv == "": Spinner { }
@@ -112,12 +115,12 @@ export component PlayerPage inherits Rectangle {
             VerticalLayout { alignment: center; RoundButton { icon: Icons.forward; label: @tr("Avanzar 10 segundos"); clicked => { Playback.seek-by(10); } } }
             Text { text: Playback.position-text + "  /  " + Playback.duration-text; color: Theme.text; font-size: 15px; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
-            Text { text: round(Playback.volume) + " %"; color: Theme.muted; font-size: 14px; vertical-alignment: center; }
+            if !Ui.mobile: Text { text: round(Playback.volume) + " %"; color: Theme.muted; font-size: 14px; vertical-alignment: center; }
             if Playback.has-next: VerticalLayout { alignment: center; RoundButton { icon: Icons.play; label: @tr("Siguiente episodio"); clicked => { Playback.next(); } } }
             VerticalLayout { alignment: center; RoundButton { icon: Icons.tracks; label: @tr("Audio y subtítulos"); clicked => { root.panel = !root.panel; } } }
             if Playback.tv == "": VerticalLayout { alignment: center; RoundButton { icon: Icons.cast; label: @tr("Enviar a la tele"); clicked => { Cast.find(); } } }
-            VerticalLayout { alignment: center; RoundButton { icon: Icons.float; label: @tr("Ventana flotante"); clicked => { Ui.float(); } } }
-            VerticalLayout { alignment: center; RoundButton { icon: Icons.fullscreen; label: @tr("Pantalla completa"); clicked => { Ui.fullscreen(); } } }
+            if !Ui.mobile: VerticalLayout { alignment: center; RoundButton { icon: Icons.float; label: @tr("Ventana flotante"); clicked => { Ui.float(); } } }
+            if !Ui.mobile: VerticalLayout { alignment: center; RoundButton { icon: Icons.fullscreen; label: @tr("Pantalla completa"); clicked => { Ui.fullscreen(); } } }
             VerticalLayout { alignment: center; RoundButton { icon: Icons.close; label: @tr("Cerrar"); clicked => { Ui.back(); } } }
         }
     }

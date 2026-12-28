@@ -14,6 +14,9 @@ use std::rc::Rc;
 const AGE: i64 = 7 * 86_400;
 
 /// Abre una página en el navegador del usuario. Solo direcciones fijadas en el código.
+#[cfg(target_os = "android")]
+pub fn open_page(url: &str) -> bool { webbrowser::open(url).is_ok() }
+#[cfg(not(target_os = "android"))]
 pub fn open_page(url: &str) -> bool {
     #[cfg(windows)]
     let (program, args) = ("rundll32", ["url.dll,FileProtocolHandler", url]);

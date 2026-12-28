@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Chip, Field, Button, Spinner } from "widgets.slint";
-import { Browse, Services, Pin, Config, Cast } from "backend.slint";
+import { Browse, Services, Pin, Config, Cast, Ui } from "backend.slint";
 
 // Fondo oscuro con una tarjeta centrada. Pulsar fuera cierra.
 component Sheet inherits Rectangle {
@@ -23,7 +23,7 @@ component Sheet inherits Rectangle {
     }
     TouchArea { clicked => { root.close(); } }
     card := Rectangle {
-        width: min(root.card-w, root.width - 60px); height: min(root.card-h, root.height - 60px); border-radius: 22px; background: #1b181e;
+        width: min(root.card-w, root.width - (Ui.touch ? 24px : 60px)); height: min(root.card-h, root.height - (Ui.touch ? 24px : 60px)); border-radius: 22px; background: #1b181e;
         TouchArea {}
         Text { x: 28px; y: 24px; width: parent.width - 56px; text: root.title; color: Theme.text; font-size: 24px; font-weight: 800; overflow: elide; }
         @children

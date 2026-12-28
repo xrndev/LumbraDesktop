@@ -55,10 +55,15 @@ impl Shelf {
     pub fn look_at(&mut self, row: usize, first: usize, visible: usize, tall: usize) -> Vec<(u64, usize, String)> {
         // La fila elegida sigue a la selección y olvida el desplazamiento del ratón.
         if self.rows.get(row).is_some_and(|r| r.first != 0) { self.scroll(row, 0) }
+        self.gather(row, Some(first), visible, tall)
+    }
+    /// Igual, para las pantallas de dedo: no hay fila elegida y cada una sigue por donde iba.
+    pub fn look_near(&mut self, top: usize, visible: usize, tall: usize) -> Vec<(u64, usize, String)> { self.gather(top, None, visible, tall) }
+    fn gather(&mut self, row: usize, first: Option<usize>, visible: usize, tall: usize) -> Vec<(u64, usize, String)> {
         let mut missing = Vec::new();
         for (r, line) in self.rows.iter_mut().enumerate() {
             let near = r + 1 >= row && r <= row + tall;
-            let start = if r == row { first } else { line.first };
+            let start = first.filter(|_| r == row).unwrap_or(line.first);
             let range = if near { start.saturating_sub(2)..(start + visible + 3).min(line.cards.len()) } else { 0..0 };
             let model = &line.model;
             line.loaded.retain(|i| {

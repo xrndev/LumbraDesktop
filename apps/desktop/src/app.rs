@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 thread_local!(static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) });
-fn app() -> Option<Rc<App>> { APP.with_borrow(Clone::clone) }
+pub fn app() -> Option<Rc<App>> { APP.with_borrow(Clone::clone) }
 pub fn with(f: impl FnOnce(&Rc<App>)) { if let Some(a) = app() { f(&a) } }
 
 /// Caducidad de los catálogos guardados, en segundos.
@@ -65,6 +65,8 @@ pub struct State {
     pub ask: Option<Ask>,
     /// Ajuste que espera una segunda pulsación.
     pub confirm: Option<Key>,
+    /// Código que se enseña mientras se espera al otro equipo; al soltar el canal deja de ofrecerse.
+    pub giving: Option<(String, tokio::sync::oneshot::Sender<()>)>,
     pub trakt_code: Option<String>, pub trakt_busy: bool,
     pub update: Option<update::Release>,
     pub voice_progress: Option<u8>,
@@ -79,7 +81,10 @@ pub struct App {
     pub http: reqwest::Client, pub sandbox: reqwest::Client, pub addon: addon::Client,
     images: Arc<Images>, runtime: tokio::runtime::Handle,
     pub st: RefCell<State>,
-    toast: Timer, hide: Timer, typing: Timer, hero: Timer, pub rush: Timer,
+    toast: Timer, hide: Timer, typing: Timer, hero: Timer, pub rush: Timer, pub fitting: Timer,
+    pub eye: crate::fit::Eye,
+    /// Pantallas para el dedo: primera fila a la vista, cuántas y cuántas carátulas por fila.
+    views: RefCell<std::collections::HashMap<i32, (i32, i32, i32)>>,
     pub fullscreen: Cell<bool>,
     pub before_float: Cell<Option<slint::LogicalSize>>,
     pub offline: crate::offline::Queue, pub tv: crate::tv::Tv,
@@ -107,8 +112,13 @@ impl App {
         std::fs::create_dir_all(&dir)?;
         let store = Arc::new(Store::open(&dir.join("lumbra.db"))?);
         let http = http::client()?;
+        // Solo lo ponen las compilaciones de prueba: el registro lleva las direcciones de los vídeos.
+        let log = std::env::var("LUMBRA_REGISTRO").unwrap_or_default();
+        // Android no da a mpv los certificados del sistema: sin ellos rechaza cualquier https.
+        #[cfg(target_os = "android")]
+        let certs = { let p = dir.join("certificados.pem"); http::write_certs(&p)?; p.to_string_lossy().into_owned() };
         let player = Player::new(
-            &[("hwdec", "auto"), ("cache", "yes"), ("demuxer-max-bytes", "96MiB"), ("demuxer-max-back-bytes", "32MiB"), ("network-timeout", "20"), ("sub-auto", "no"), ("sub-font-size", "46")],
+            &[#[cfg(target_os = "android")] ("tls-ca-file", &certs), #[cfg(target_os = "android")] ("tls-verify", "yes"), ("log-file", &log), ("hwdec", if cfg!(target_os = "android") { "mediacodec,mediacodec-copy" } else { "auto" }), ("cache", "yes"), ("demuxer-max-bytes", "96MiB"), ("demuxer-max-back-bytes", "32MiB"), ("network-timeout", "20"), ("sub-auto", "no"), ("sub-font-size", "46")],
             |event| { let _ = invoke_from_event_loop(move || if let Some(a) = app() { a.on_player(event) }); },
         )?;
         let profiles = store.profiles()?;
@@ -121,9 +131,9 @@ impl App {
                 home: Shelf::default(), search: Shelf::default(), library: Shelf::default(), browse: Shelf::default(), browsing: Browsing::default(), home_slots: vec![], stack: vec![], keys: vec![],
                 search_epoch: 0, home_epoch: 0, detail_epoch: 0, open: None, trail: vec![], keep_speed: false, sources: SourceState::default(), playing: None,
                 learned: store.setting(1, "learned-spanish")?.unwrap_or_default(), marked: store.setting(1, "marked-spanish")?.unwrap_or_default(),
-                kids: false, locked: profiles.len() > 1 || profiles.iter().any(|p| p.locked), ask: None, confirm: None, trakt_code: None, trakt_busy: false, update: None, voice_progress: None,
+                kids: false, locked: profiles.len() > 1 || profiles.iter().any(|p| p.locked), ask: None, confirm: None, giving: None, trakt_code: None, trakt_busy: false, update: None, voice_progress: None,
             }),
-            store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fullscreen: Cell::new(false), before_float: Cell::default(), offline: Default::default(), tv: Default::default(), video_ready: Cell::new(false), waiting: RefCell::default(),
+            store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fitting: Timer::default(), eye: Default::default(), views: Default::default(), fullscreen: Cell::new(false), before_float: Cell::default(), offline: Default::default(), tv: Default::default(), video_ready: Cell::new(false), waiting: RefCell::default(),
         });
         APP.set(Some(app.clone()));
         {
@@ -178,6 +188,10 @@ impl App {
         on!(Cast.on_leave() |a| a.leave_tv(true));
         on!(Catalog.on_scroll(p, r, f) |a, p, r, f| if let Some(s) = Self::shelf(&mut a.st.borrow_mut(), p) { s.scroll(r.max(0) as usize, f.max(0) as usize) });
         on!(Catalog.on_seen(p, r, f, v) |a, p, r, f, v| a.load_posters(p, r, f, v));
+        on!(Catalog.on_view(p, top, rows, across) |a, p, top, rows, across| { a.views.borrow_mut().insert(p as i32, (top, rows, across)); a.refresh_posters(p) });
+        on!(Catalog.on_pan(p, r, f) |a, p, r, f| { if let Some(s) = Self::shelf(&mut a.st.borrow_mut(), p) { s.scroll(r.max(0) as usize, f.max(0) as usize) } a.refresh_posters(p) });
+        on!(Ui.on_enter(p) |a, p| a.enter_section(p));
+        on!(Ui.on_turn(wide) |_a, wide| crate::awake::screen(crate::awake::Screen::Video { wide }));
         on!(Catalog.on_open(p, r, c) |a, p, r, c| a.open_card(p, r, c));
         on!(Catalog.on_find(q) |a, q| a.find(q));
         on!(Catalog.on_remove(r, c) |a, r, c| a.remove_card(r, c));
@@ -238,6 +252,7 @@ impl App {
     pub fn go(self: &Rc<Self>, page: Page) {
         let page = { let st = self.st.borrow(); if st.locked { Page::Profiles } else if st.kids && matches!(page, Page::Addons | Page::Settings) { Page::Home } else { page } };
         self.st.borrow_mut().confirm = None;
+        self.to_top(page);
         // Las secciones del menú empiezan una navegación nueva.
         self.st.borrow_mut().stack.clear();
         self.st.borrow_mut().trail.clear();
@@ -253,11 +268,28 @@ impl App {
         }
         self.ui.global::<Ui>().set_page(page);
     }
+    pub fn touch(&self) -> bool { self.ui.global::<Ui>().get_touch() }
+    /// Abre una sección desde "Más": Atrás vuelve allí.
+    fn enter_section(self: &Rc<Self>, page: Page) {
+        self.go(page);
+        if self.page() == page { self.st.borrow_mut().stack.push(Page::More) }
+    }
+    /// Tocar la sección en la que ya se está vuelve arriba.
+    fn to_top(&self, page: Page) {
+        if self.page() != page { return }
+        let c = self.ui.global::<Catalog>();
+        match page {
+            Page::Home => c.set_home_pos(0.0),
+            Page::Search => c.set_search_pos(0.0),
+            Page::Library => c.set_library_pos(0.0),
+            _ => {}
+        }
+    }
     pub fn back(self: &Rc<Self>) {
         let from = self.page();
         if from == Page::Player { self.close_player(); }
         let Some(to) = self.st.borrow_mut().stack.pop() else {
-            if from == Page::Home { self.ui.global::<Ui>().set_nav(true) } else { self.go(Page::Home) }
+            if from == Page::Home { if self.touch() { crate::awake::screen(crate::awake::Screen::Leave) } else { self.ui.global::<Ui>().set_nav(true) } } else { self.go(Page::Home) }
             return;
         };
         match to {
@@ -485,6 +517,14 @@ impl App {
         self.refresh_posters(Page::Home);
     }
     pub fn refresh_posters(self: &Rc<Self>, page: Page) {
+        if self.touch() {
+            let Some((top, rows, across)) = self.views.borrow().get(&(page as i32)).copied() else { return };
+            if page == Page::Home { self.load_hero() }
+            // Varios catálogos pueden faltar a la vez: se piden hasta la última fila a la vista.
+            if page == Page::Browse { self.browse_seen(top + rows) }
+            let missing = Self::shelf(&mut self.st.borrow_mut(), page).map(|s| s.look_near(top.max(0) as usize, across.max(1) as usize, rows.max(1) as usize)).unwrap_or_default();
+            return self.fetch_posters(page, missing);
+        }
         let c = self.ui.global::<Catalog>();
         let (row, col) = if page == Page::Home { (c.get_home_row(), c.get_home_col()) } else if page == Page::Browse { (self.ui.global::<Browse>().get_row(), 0) } else { (0, 0) };
         let visible = (self.ui.window().size().width as f32 / self.ui.window().scale_factor() / 182.0) as i32;
@@ -500,7 +540,10 @@ impl App {
         let window = self.ui.window();
         let tall = (window.size().height as f32 / window.scale_factor() / 300.0) as usize;
         let missing = Self::shelf(&mut self.st.borrow_mut(), page).map(|s| s.look_at(row.max(0) as usize, first.max(0) as usize, visible.max(1) as usize, tall.max(1))).unwrap_or_default();
-        let k = window.scale_factor().clamp(1.0, 2.0);
+        self.fetch_posters(page, missing);
+    }
+    fn fetch_posters(self: &Rc<Self>, page: Page, missing: Vec<(u64, usize, String)>) {
+        let k = self.ui.window().scale_factor().clamp(1.0, 2.0);
         for (token, col, url) in missing {
             let images = self.images.clone();
             self.task(async move { tokio::time::timeout(images::TIMEOUT, images.load(&url, (164.0 * k) as u32, (246.0 * k) as u32)).await },
@@ -926,6 +969,8 @@ impl App {
         let mut keys = Vec::new();
         let mut rows = Vec::new();
         let mut add = |k: Key, label: SharedString, help: SharedString, value: SharedString, kind: i32| {
+            // Dependen de programas o ventanas que en Android no existen.
+            if cfg!(target_os = "android") && matches!(k, Key::Folder | Key::Update | Key::Voice | Key::External | Key::Backup | Key::Restore) { return }
             keys.push(k);
             rows.push(SettingRow { label, help, value, kind, secret: matches!(k, Key::Debrid(_) | Key::Tmdb | Key::TraktSecret) });
         };
@@ -968,6 +1013,9 @@ impl App {
         add(Key::TraktSecret, t.get_set_trakt_secret(), no(), state("trakt-secret"), 1);
         add(Key::Trakt, t.get_set_trakt(), t.get_set_trakt_use(), ask(Key::Trakt, code.map_or(if settings::secret(&crate::account::token_name(profile)).is_some() { t.get_connected() } else { t.get_connect() }, Into::into)), 3);
         add(Key::Group, t.get_group_backup(), no(), no(), 2);
+        let giving = self.st.borrow().giving.as_ref().map_or(no(), |g| g.0.as_str().into());
+        add(Key::Give, t.get_set_give(), t.get_set_give_help(), giving, 3);
+        add(Key::Take, t.get_set_take(), t.get_set_take_help(), no(), 1);
         add(Key::Backup, t.get_set_backup(), t.get_set_backup_help(), no(), 3);
         add(Key::Restore, t.get_set_restore(), t.get_set_restore_help(), ask(Key::Restore, no()), 3);
         self.st.borrow_mut().keys = keys;
@@ -975,7 +1023,7 @@ impl App {
     }
     fn change_setting(self: &Rc<Self>, i: usize, by: i32) {
         let Some(key) = self.st.borrow().keys.get(i).copied() else { return };
-        if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Trakt) { self.action(key); return }
+        if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Give | Key::Trakt) { self.action(key); return }
         self.st.borrow_mut().confirm = None;
         {
             let s = &mut self.st.borrow_mut().settings;
@@ -1009,6 +1057,7 @@ impl App {
         let Some(key) = self.st.borrow().keys.get(i).copied() else { return };
         let text = text.to_string();
         match key {
+            Key::Take => if !text.is_empty() { self.take_copy(text) },
             Key::External => { self.st.borrow_mut().settings.external_player = text.trim_matches('"').into(); self.save_settings(); self.show_settings() }
             Key::TraktId | Key::TraktSecret => {
                 if settings::set_secret(if key == Key::TraktId { "trakt-id" } else { "trakt-secret" }, &text).is_err() { self.say(self.ui.global::<Str>().get_key_unsaved()) }

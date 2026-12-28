@@ -1,4 +1,4 @@
-export enum Page { home, search, library, addons, settings, details, sources, player, profiles, browse, downloads }
+export enum Page { home, search, library, addons, settings, details, sources, player, profiles, browse, downloads, more }
 
 export struct Poster { id: string, title: string, label: string, year: string, image: image, progress: float }
 // `first`: primera carátula a la vista si la fila se ha desplazado con el ratón.
@@ -29,6 +29,14 @@ export global Ui {
     in property <bool> kids;
     // Ventana pequeña siempre visible.
     in-out property <bool> floating;
+    // Android: sin ventanas ni ratón.
+    in property <bool> mobile;
+    // Móvil o tableta: pantallas para el dedo.
+    in property <bool> touch;
+    // Abre una sección a la que se vuelve con Atrás.
+    callback enter(Page);
+    // Gira la pantalla del reproductor: de lado o en vertical.
+    callback turn(bool);
     callback float();
     callback go(Page);
     callback back();
@@ -49,6 +57,12 @@ export global Catalog {
     in property <bool> loading;
     in-out property <string> query;
     callback seen(Page, int, int, int);
+    // Pantallas para el dedo: por dónde va cada una, qué filas se ven y qué fila se ha movido de lado.
+    in-out property <length> home-pos;
+    in-out property <length> search-pos;
+    in-out property <length> library-pos;
+    callback view(Page, int, int, int);
+    callback pan(Page, int, int);
     callback scroll(Page, int, int);
     callback open(Page, int, int);
     callback browse(int);
@@ -66,6 +80,7 @@ export global Browse {
     in-out property <int> col;
     // Cambia al empezar otra búsqueda, para volver arriba.
     in-out property <bool> reset;
+    in-out property <length> pos;
     // Opciones del filtro abierto.
     in-out property <bool> open;
     in property <[string]> options;
@@ -186,6 +201,8 @@ export global Playback {
     callback skip-now();
     callback stay();
     callback tweak(string);
+    // Nombre del tamaño de imagen elegido.
+    in property <string> fit;
 }
 
 export global Config {
@@ -224,6 +241,10 @@ export global Str {
     out property <string> queued: @tr("En espera");
     out property <string> connecting: @tr("Conectando con la tele…");
     out property <string> tv-lost: @tr("Se ha perdido la conexión con la tele");
+    out property <string> fit: @tr("Tamaño de la imagen");
+    out property <string> fit-auto: @tr("Automático");
+    out property <string> fit-fill: @tr("Rellenar");
+    out property <string> fit-original: @tr("Original");
     out property <string> faster: @tr("Más rápido");
     out property <string> slower: @tr("Más lento");
     out property <string> set-folder: @tr("Carpeta de descargas");
@@ -305,6 +326,14 @@ export global Str {
     out property <string> set-trakt-secret: @tr("Secreto de la aplicación");
     out property <string> set-trakt: @tr("Sincronizar lo visto");
     out property <string> set-trakt-use: @tr("Solo para este perfil.");
+    out property <string> set-give: @tr("Pasar a otro dispositivo");
+    out property <string> set-give-help: @tr("Copia perfiles, addons y claves por tu red. Pulsa para ver el código.");
+    out property <string> set-take: @tr("Traer de otro dispositivo");
+    out property <string> set-take-help: @tr("Escribe el código que enseña. Sustituye los datos de este.");
+    out property <string> give-done: @tr("Copiado en el otro dispositivo");
+    out property <string> take-wait: @tr("Copiando…");
+    out property <string> take-bad: @tr("Ese código no es correcto");
+    out property <string> take-net: @tr("No se encuentra el otro dispositivo. Usa la misma red y deja el código a la vista.");
     out property <string> set-backup: @tr("Guardar una copia");
     out property <string> set-backup-help: @tr("Incluye las direcciones de tus addons, que pueden llevar claves.");
     out property <string> set-restore: @tr("Restaurar una copia");
