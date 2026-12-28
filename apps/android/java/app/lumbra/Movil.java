@@ -1,18 +1,31 @@
 package app.lumbra;
 
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.app.PictureInPictureParams;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
 import android.media.AudioManager;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.Rational;
 import android.view.WindowManager;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 
 /** Lo que Rust pide a Android. Salvo los niveles, se llama desde el hilo principal. */
 public final class Movil {
     private Movil() {}
+    // Ya está cargada, pero así Java encuentra también sus funciones.
+    static { System.loadLibrary("lumbra"); }
+    /** Una orden de fuera de la aplicación; los números son los de Mando. */
+    static native void orden(int que, long valor);
 
     /** giro: constante SCREEN_ORIENTATION. video: esconde las barras del sistema. */
     public static void pantalla(Activity a, int giro, boolean video) {
@@ -60,20 +73,65 @@ public final class Movil {
         a.getWindow().setAttributes(p);
     }
 
-    /** titulo nulo: ya no hay ninguna descarga. */
-    public static void descarga(Activity a, String titulo, String detalle, int parte) {
-        if (titulo == null) { Descargas.para(); return; }
-        if (Descargas.pon(titulo, detalle, parte)) return;
-        if (Build.VERSION.SDK_INT >= 33 && !Descargas.preguntado) {
-            Descargas.preguntado = true;
-            if (a.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) a.requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
-        }
+    /** Arranca la cola; la primera vez pide permiso para el aviso. */
+    public static void descarga(Activity a) {
+        permiso(a);
         try {
             a.startForegroundService(new Intent(a, Descargas.class));
         } catch (RuntimeException e) {
-            // Con la aplicación por detrás no siempre deja: la descarga sigue igual, sin aviso.
-            Descargas.para();
-            android.util.Log.w("lumbra", "aviso de descarga", e);
+            // Con la aplicación por detrás no siempre deja: la cola sigue al volver a abrirla.
+            android.util.Log.w("lumbra", "descargas", e);
         }
+    }
+    private static boolean preguntado;
+    private static void permiso(Activity a) {
+        if (Build.VERSION.SDK_INT < 33 || preguntado) return;
+        preguntado = true;
+        if (a.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) a.requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
+    }
+    /** Avisos de episodios nuevos con la aplicación cerrada. pregunta: el usuario acaba de pedirlos. */
+    public static void avisos(Activity a, boolean si, boolean pregunta) {
+        if (si && pregunta) permiso(a);
+        Avisos.programa(a, si);
+    }
+
+    /** titulo nulo: ya no se ve nada. */
+    public static void reproduce(Activity a, String titulo, boolean pausa, long ms, long total, float velocidad, boolean siguiente) {
+        if (titulo == null) Mando.quita(a); else Mando.pon(a, titulo, pausa, ms, total, velocidad, siguiente);
+    }
+
+    /** Instala una versión descargada, con el permiso y la confirmación de Android, que comprueba que la firma es la misma. */
+    public static void instala(Activity a, String apk) {
+        final Context c = a.getApplicationContext();
+        final String accion = "app.lumbra.INSTALA";
+        BroadcastReceiver r = new BroadcastReceiver() {
+            @Override public void onReceive(Context x, Intent i) {
+                int estado = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+                if (estado == PackageInstaller.STATUS_PENDING_USER_ACTION) { a.startActivity(((Intent) i.getParcelableExtra(Intent.EXTRA_INTENT))); return; }
+                c.unregisterReceiver(this);
+                if (estado != PackageInstaller.STATUS_SUCCESS) android.util.Log.w("lumbra", "instalar: " + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+            }
+        };
+        if (Build.VERSION.SDK_INT >= 33) c.registerReceiver(r, new IntentFilter(accion), 4); else c.registerReceiver(r, new IntentFilter(accion));
+        new Thread(() -> {
+            PackageInstaller p = c.getPackageManager().getPackageInstaller();
+            try {
+                PackageInstaller.SessionParams k = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                k.setAppPackageName(c.getPackageName());
+                try (PackageInstaller.Session s = p.openSession(p.createSession(k))) {
+                    File f = new File(apk);
+                    try (InputStream de = new FileInputStream(f); OutputStream en = s.openWrite("lumbra", 0, f.length())) {
+                        byte[] b = new byte[1 << 16];
+                        for (int n; (n = de.read(b)) > 0; ) en.write(b, 0, n);
+                        s.fsync(en);
+                    }
+                    // Android rellena el resultado, así que tiene que ser modificable.
+                    int modo = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
+                    s.commit(PendingIntent.getBroadcast(c, 0, new Intent(accion).setPackage(c.getPackageName()), modo | PendingIntent.FLAG_UPDATE_CURRENT).getIntentSender());
+                }
+            } catch (IOException | RuntimeException e) {
+                android.util.Log.w("lumbra", "instalar", e);
+            }
+        }, "instalar").start();
     }
 }

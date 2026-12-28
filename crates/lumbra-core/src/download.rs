@@ -1,7 +1,9 @@
 //! Descargas a disco: ficheros de la aplicación, con su huella SHA-256, y vídeos, que se pueden interrumpir y continuar.
+use crate::store::Store;
 use crate::{Error, Result};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
@@ -88,6 +90,60 @@ pub async fn video(client: &reqwest::Client, url: &str, headers: &[(String, Stri
     }
 }
 
+/// Lo que va pasando en la cola.
+pub enum Report<'a> { Working { title: &'a str, done: u64, total: u64, speed: i64 }, Waiting { title: &'a str }, Done { title: &'a str, size: u64 }, Failed { title: &'a str } }
+
+/// Descarga una tras otra las pendientes hasta que no quede ninguna. En Android la lleva un servicio aparte, así que
+/// las órdenes de pausar, quitar o cambiar de fuente llegan por la base de datos.
+pub async fn work(store: &Store, client: &reqwest::Client, allowed: impl Fn() -> bool, report: impl Fn(Report)) -> Result<()> {
+    while let Some(o) = store.offline(None)?.into_iter().find(|o| o.pending()) {
+        let title = o.title.as_str();
+        if !allowed() {
+            store.beat_offline(o.id, o.done, o.total, -1)?;
+            report(Report::Waiting { title });
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            continue;
+        }
+        let path = Path::new(&o.path);
+        let (done, total) = (AtomicU64::new(o.done), AtomicU64::new(o.total));
+        let result = {
+            let job = async {
+                if let Some(d) = path.parent() { tokio::fs::create_dir_all(d).await.map_err(|e| Error::Storage(e.to_string()))? }
+                video(client, &o.url, &o.headers, path, |d, t| { done.store(d, Relaxed); total.store(t, Relaxed) }).await
+            };
+            tokio::pin!(job);
+            let mut clock = tokio::time::interval(Duration::from_secs(1));
+            let (mut last, mut speed) = (None::<u64>, 0.0);
+            loop {
+                tokio::select! {
+                    r = &mut job => break Some(r),
+                    _ = clock.tick() => {
+                        let (d, t) = (done.load(Relaxed), total.load(Relaxed));
+                        let now = last.map_or(0.0, |l| d.saturating_sub(l) as f64);
+                        speed = if speed == 0.0 { now } else { speed * 0.7 + now * 0.3 };
+                        last = Some(d);
+                        let same = store.beat_offline(o.id, d, t, speed as i64)?.is_some_and(|n| n.pending() && n.url == o.url && n.path == o.path);
+                        if !same || !allowed() { break None }
+                        report(Report::Working { title, done: d, total: t, speed: speed as i64 });
+                    }
+                }
+            }
+        };
+        match result {
+            Some(Ok(size)) => if store.finish_offline(o.id, size)? { report(Report::Done { title, size }) } else { let _ = tokio::fs::remove_file(path).await; },
+            Some(Err(e)) => {
+                // Los enlaces caducan: hay que volver a elegir la fuente.
+                let code = match e { Error::Status(401 | 403 | 404 | 410) => "enlace".into(), Error::NoVideo => "formato".into(), e => e.to_string() };
+                store.fail_offline(o.id, &code)?;
+                report(Report::Failed { title });
+            }
+            // Quitada o con otra fuente: lo que hubiera a medias no sirve.
+            None => if store.offline(None)?.iter().all(|n| n.id != o.id || n.path != o.path) { let _ = tokio::fs::remove_file(partial(path)).await; },
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +166,27 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"hola");
         let (bad, _) = crate::http::mock::serve(|_, _| (404, "".into())).await;
         assert!(matches!(video(&c, &bad, &[], &path, |_, _| {}).await, Err(Error::Status(404))));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[tokio::test]
+    async fn queue() {
+        use crate::store::Offline;
+        let dir = std::env::temp_dir().join(format!("lumbra-cola-{}", std::process::id()));
+        let (good, _) = crate::http::mock::serve(|_, _| (200, "hola".into())).await;
+        let (bad, _) = crate::http::mock::serve(|_, _| (404, "".into())).await;
+        let s = Store::in_memory().unwrap();
+        for (v, url) in [("a", &good), ("b", &bad), ("c", &good), ("d", &good)] { s.add_offline(&Offline { profile: 1, video: v.into(), title: v.into(), url: url.clone(), path: dir.join(v).to_string_lossy().into(), ..Default::default() }).unwrap(); }
+        s.pause_offline(3, true).unwrap();
+        let log = std::sync::Mutex::new(String::new());
+        // El wifi tarda en llegar una vez.
+        let tries = AtomicU64::new(0);
+        work(&s, &crate::http::client().unwrap(), || tries.fetch_add(1, Relaxed) > 0, |r| match r {
+            Report::Waiting { .. } => log.lock().unwrap().push('w'), Report::Done { title, size: 4 } => log.lock().unwrap().push_str(title), Report::Failed { .. } => log.lock().unwrap().push('x'), _ => {}
+        }).await.unwrap();
+        assert_eq!(*log.lock().unwrap(), "waxd");
+        let all = s.offline(None).unwrap();
+        assert_eq!(all.iter().map(|o| (o.ready, o.paused, o.error.as_deref())).collect::<Vec<_>>(), [(true, false, None), (false, false, Some("enlace")), (false, true, None), (true, false, None)]);
+        assert!(all[0].url.is_empty() && !all[0].active());
         std::fs::remove_dir_all(dir).unwrap();
     }
     #[tokio::test]

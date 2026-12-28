@@ -17,6 +17,10 @@ pub enum Ask { Enter(i64), New(i64), Clear(i64), Remove(i64), Kids(i64) }
 
 /// Repositorio de GitHub con las versiones publicadas, "dueño/nombre". Se fija al compilar.
 const REPO: Option<&str> = option_env!("LUMBRA_REPO");
+/// Final del nombre del fichero publicado para este aparato.
+const PACKAGE: &str = if cfg!(not(target_os = "android")) { "-x64.exe" } else if cfg!(target_arch = "aarch64") { "-arm64-v8a.apk" } else if cfg!(target_arch = "x86_64") { "-x86_64.apk" } else { "-armeabi-v7a.apk" };
+/// Copia puesta por el instalador: se puede actualizar sola al cerrar.
+fn installed() -> bool { cfg!(windows) && std::env::current_exe().is_ok_and(|p| p.with_file_name("desinstalar.exe").is_file()) }
 
 pub fn voice_dir() -> PathBuf { data_dir().join("voz") }
 
@@ -126,6 +130,16 @@ impl App {
             Key::Folder => self.pick_folder(),
             Key::Donate => self.donate(),
             Key::Voice => self.toggle_voice(),
+            Key::Notices => {
+                let on = !crate::notices::enabled(&self.store);
+                #[cfg(target_os = "android")]
+                crate::device::notices(on, true);
+                if cfg!(windows) && !crate::notices::schedule(on) && on { self.say(self.ui.global::<Str>().get_notices_failed()) } else { let _ = self.store.set_setting(1, crate::notices::FLAG, &on); }
+            }
+            Key::Wifi => { self.turn_flag(crate::offline::WIFI); self.next_download() }
+            Key::Clean => { self.turn_flag(crate::offline::CLEAN); self.clean_downloads() }
+            Key::Account | Key::Password | Key::Delete => self.account_action(key),
+            Key::Logout => if self.sure(key) { self.account_action(key) },
             _ => {}
         }
         self.show_settings();
@@ -295,32 +309,42 @@ impl App {
     pub fn check_update(self: &Rc<Self>, asked: bool) {
         let t = self.ui.global::<Str>();
         let Some(repo) = REPO else { if asked { self.say(t.get_update_none()) } return };
-        if asked && let Some(r) = self.st.borrow().update.clone() { self.install_update(r); return }
+        if asked && let Some(r) = self.st.borrow().update.clone() { self.fetch_update(r, true); return }
         let http = self.http.clone();
-        self.task(async move { update::check(&http, repo, env!("CARGO_PKG_VERSION")).await }, move |a, r| {
+        self.task(async move { update::check(&http, repo, env!("CARGO_PKG_VERSION"), PACKAGE).await }, move |a, r| {
             let t = a.ui.global::<Str>();
             match r {
-                Ok(Some(r)) => { a.say(format!("{} {}", t.get_update_ready(), r.version).into()); a.st.borrow_mut().update = Some(r) }
+                Ok(Some(r)) => { a.say(format!("{} {}", t.get_update_ready(), r.version).into()); a.st.borrow_mut().update = Some(r.clone()); if installed() && !asked { a.fetch_update(r, false) } }
                 Ok(None) => if asked { a.say(t.get_update_latest()) },
                 Err(e) => if asked { a.say(e.to_string().into()) } else { eprintln!("actualización: {e}") },
             }
             if a.page() == Page::Settings { a.show_settings() }
         });
     }
-    fn install_update(self: &Rc<Self>, r: update::Release) {
-        self.say(self.ui.global::<Str>().get_downloading());
+    /// `now`: la ha pedido el usuario y se instala al momento; si no, al cerrar Lumbra.
+    fn fetch_update(self: &Rc<Self>, r: update::Release, now: bool) {
+        if now { self.say(self.ui.global::<Str>().get_downloading()) }
         let http = self.http.clone();
         let dir = data_dir().join("actualizacion");
         self.task(async move {
             tokio::fs::create_dir_all(&dir).await.map_err(|e| Error::Storage(e.to_string()))?;
-            let path = dir.join("Lumbra-instalador.exe");
+            let path = dir.join(if cfg!(target_os = "android") { "lumbra.apk" } else { "Lumbra-instalador.exe" });
             download::file(&http, &r.url, &r.sha256, &path, |_| {}).await?;
             Ok::<_, Error>(path)
-        }, |a, r| match r {
+        }, move |a, r| match r {
+            #[cfg(target_os = "android")]
+            Ok(path) => crate::device::install(&path.to_string_lossy()),
+            #[cfg(not(target_os = "android"))]
+            Ok(path) if !now => a.st.borrow_mut().update_file = Some(path),
+            #[cfg(not(target_os = "android"))]
             // El instalador necesita que Lumbra esté cerrada.
             Ok(path) => if std::process::Command::new(path).spawn().is_ok() { let _ = slint::quit_event_loop(); } else { a.say(a.ui.global::<Str>().get_play_error()) },
-            Err(e) => a.say(e.to_string().into()),
+            Err(e) => if now { a.say(e.to_string().into()) } else { eprintln!("actualización: {e}") },
         });
+    }
+    /// Al cerrar: instala en silencio lo que se haya descargado.
+    pub fn finish_update(&self) {
+        if let Some(p) = self.st.borrow_mut().update_file.take() && let Err(e) = std::process::Command::new(p).arg("/S").spawn() { eprintln!("actualización: {e}") }
     }
 
     // ---- Motor de voz ----
@@ -359,7 +383,7 @@ fn restore(store: &lumbra_core::store::Store, path: &std::path::Path) -> Result<
     store.import(&copy)
 }
 /// Claves que se copian a otro equipo. Las cuentas de Trakt se conectan en cada uno.
-fn shared_keys() -> impl Iterator<Item = &'static str> { lumbra_core::debrid::Service::ALL.into_iter().map(settings::secret_name).chain(["tmdb", "trakt-id", "trakt-secret"]) }
+pub fn shared_keys() -> impl Iterator<Item = &'static str> { lumbra_core::debrid::Service::ALL.into_iter().map(settings::secret_name).chain(["tmdb", "trakt-id", "trakt-secret"]) }
 pub fn token_name(profile: i64) -> String { format!("trakt-{profile}") }
 fn save_token(profile: i64, t: &Token) -> Result<(), Error> {
     settings::set_secret(&token_name(profile), &serde_json::to_string(t)?).map_err(|e| Error::Storage(e.to_string()))

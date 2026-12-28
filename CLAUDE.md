@@ -8,13 +8,14 @@ Etapa actual: escritorio Windows terminado; Android y Fire TV empezados.
 - `crates/lumbra-core`: lógica sin interfaz.
 - `crates/lumbra-mpv`: envoltorio de libmpv.
 - `apps/desktop`: aplicación completa, también para Android. `ui/` son las pantallas (`touch.slint` y `touchplayer.slint` para móviles; el resto, escritorio y teles) y `src/` el estado.
-- `apps/android`: arranque en Android y, en `java/`, lo poco que exige Java (ventana flotante, brillo, volumen, aviso de descargas). Se llama desde `device.rs`.
+- `apps/server`: cuentas y sincronización (axum y SQLite); se despliega con su `Dockerfile` y `compose.yml`.
+- `apps/android`: arranque en Android y, en `java/`, lo poco que exige Java (ventana flotante, brillo, volumen, controles externos y los servicios de descargas y de avisos, cada uno en su proceso). Se llama desde `device.rs`.
 - `scripts/slint-gestos.patch`: arreglo de Slint que solo aplica `android.sh`, para que deslizar una fila no mueva la página. Rehacerlo al cambiar de versión de Slint.
 - `tools/addon-prueba`: addon local con fuentes inventadas y tele DLNA simulada (`tele.mjs`).
 
 ## Comandos
 - `sh scripts/check.sh`: errores de compilación.
-- `cargo test -p lumbra-core` y `cargo test -p lumbra-desktop`
+- `cargo test -p lumbra-core`, `-p lumbra-desktop` y `-p lumbra-server`
 - `sh scripts/ui.sh <carpeta> "<guion>"`: maneja la app real y saca capturas. Con `LUMBRA_MOVIL=1` abre las pantallas de móvil.
 - `powershell -File scripts/instalador.ps1`: instalador.
 - `sh scripts/android.sh arm64|arm|x86_64 rapido|release`: APK. `scripts/adb.sh`: adb contra el emulador. No lanzar otro cargo a la vez: cambia `Cargo.lock` mientras compila.
@@ -25,5 +26,8 @@ Etapa actual: escritorio Windows terminado; Android y Fire TV empezados.
 - Biblioteca, historial y ajustes son de cada perfil; addons y claves debrid se comparten.
 - Un addon o plugin nunca abre ficheros locales: solo `begin` desde descargas o la línea de órdenes.
 - Las claves van al almacén del sistema, nunca al repositorio ni a los plugins.
+- El servidor nunca ve la contraseña, los addons ni las claves: se cifran en el aparato.
+- La cola de descargas vive en la base de datos (`download::work`); la interfaz solo la escribe y la lee.
+- La firma de Android está en `~/.lumbra-firma`, nunca en el repositorio.
 - Los cambios de base de datos se añaden al final de `MIGRATIONS`.
-- Las pruebas usan `LUMBRA_DATA` y la característica `guion`, que guarda las claves aparte: nunca los datos ni las claves reales del usuario.
+- Las pruebas usan `LUMBRA_DATA` y la característica `guion`, que guarda las claves aparte (`LUMBRA_APARATO` separa varios aparatos de prueba): nunca los datos ni las claves reales del usuario.

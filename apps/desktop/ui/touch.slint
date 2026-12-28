@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Button, RoundButton, Badge, Field, Spinner } from "widgets.slint";
-import { Page, Poster, Rail, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Downloads, CardMenu } from "backend.slint";
+import { Page, Poster, Rail, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, Downloads, CardMenu } from "backend.slint";
 
 // Pantallas para el dedo: móviles y tabletas, en vertical y tumbados. Las teles y el escritorio usan pages.slint.
 
@@ -79,7 +79,7 @@ component TouchScreen inherits Rectangle {
     out property <bool> wide: root.width > root.height;
     // Donde empieza lo que va debajo del título.
     out property <length> under: root.top + (root.wide ? 52px : 62px);
-    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || CardMenu.open;
+    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || CardMenu.open || Account.open;
     changed covered => { if (!self.covered) { scope.focus(); } }
     callback back() -> bool;
     back => { false }
@@ -367,21 +367,29 @@ component TouchMore inherits TouchScreen {
     property <[{icon: string, label: string, page: Page}]> items: Ui.kids ? [
         { icon: Icons.profile, label: @tr("Perfiles"), page: Page.profiles },
         { icon: Icons.download, label: @tr("Descargas"), page: Page.downloads },
+    ] : Account.available ? [
+        { icon: Icons.cloud, label: Account.user != "" ? Account.user : @tr("Entrar o crear una cuenta"), page: Page.more },
+        { icon: Icons.profile, label: @tr("Perfiles"), page: Page.profiles },
+        { icon: Icons.download, label: @tr("Descargas"), page: Page.downloads },
+        { icon: Icons.addons, label: @tr("Addons y plugins"), page: Page.addons },
+        { icon: Icons.settings, label: @tr("Ajustes"), page: Page.settings },
     ] : [
         { icon: Icons.profile, label: @tr("Perfiles"), page: Page.profiles },
         { icon: Icons.download, label: @tr("Descargas"), page: Page.downloads },
         { icon: Icons.addons, label: @tr("Addons y plugins"), page: Page.addons },
         { icon: Icons.settings, label: @tr("Ajustes"), page: Page.settings },
     ];
+    // La cuenta no es una pantalla: abre su panel.
+    function pick(p: Page) { if (p == Page.more) { Account.show(); } else { Ui.enter(p); } }
     for item[i] in root.items: Rectangle {
         property <length> w: root.wide ? (root.width - 42px) / 2 : root.width - 32px;
         x: 16px + (root.wide ? mod(i, 2) * (self.w + 10px) : 0px); y: root.under + 6px + (root.wide ? floor(i / 2) : i) * 78px; width: self.w; height: 68px; border-radius: 18px;
         background: mt.pressed ? Theme.raised : Theme.surface;
-        accessible-role: button; accessible-label: item.label; accessible-action-default => { Ui.enter(item.page); }
+        accessible-role: button; accessible-label: item.label; accessible-action-default => { root.pick(item.page); }
         Rectangle { x: 14px; width: 42px; height: 42px; border-radius: 13px; background: Theme.ember.with-alpha(0.18); Icon { path: item.icon; tint: Theme.gold; } }
         Text { x: 72px; width: parent.width - 120px; text: item.label; color: Theme.text; font-size: 17px; font-weight: 700; overflow: elide; }
         Icon { x: parent.width - 36px; path: Icons.right; width: 18px; tint: Theme.muted; }
-        mt := TouchArea { clicked => { Ui.enter(item.page); } }
+        mt := TouchArea { clicked => { root.pick(item.page); } }
     }
 }
 

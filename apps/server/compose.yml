@@ -1,0 +1,20 @@
+# En el servidor, junto a un .env con LUMBRA_SMTP, LUMBRA_REMITE y RED_PROXY. El proxy (Caddy) lo alcanza por la red compartida.
+services:
+  lumbra:
+    image: lumbra-server
+    container_name: lumbra-server
+    restart: unless-stopped
+    env_file: .env
+    volumes: ["datos:/datos"]
+    networks: [proxy]
+    mem_limit: 256m
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  datos:
+networks:
+  proxy:
+    external: true
+    name: ${RED_PROXY}

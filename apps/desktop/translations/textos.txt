@@ -260,3 +260,66 @@ Guardar en la biblioteca | = | Save to library | Salvar na biblioteca | Ajouter 
 Quitar de la biblioteca | = | Remove from library | Remover da biblioteca | Retirer de la bibliothèque | Rimuovi dalla libreria | Aus Bibliothek entfernen
 Quitar de la lista | = | Remove from list | Remover da lista | Retirer de la liste | Rimuovi dalla lista | Aus Liste entfernen
 Ventana | = | Window | Janela | Fenêtre | Finestra | Fenster
+Cuenta | = | Account | Conta | Compte | Account | Konto
+Entrar o crear una cuenta | = | Sign in or create an account | Entrar ou criar uma conta | Se connecter ou créer un compte | Accedi o crea un account | Anmelden oder Konto erstellen
+Biblioteca, historial, perfiles y addons iguales en todos tus aparatos | Biblioteca, historial, perfiles y addons iguales en todos tus dispositivos | Library, history, profiles and addons the same on all your devices | Biblioteca, histórico, perfis e addons iguais em todos os seus dispositivos | Bibliothèque, historique, profils et addons identiques sur tous vos appareils | Libreria, cronologia, profili e addon uguali su tutti i tuoi dispositivi | Bibliothek, Verlauf, Profile und Addons gleich auf allen Geräten
+Sincronizar ahora | = | Sync now | Sincronizar agora | Synchroniser maintenant | Sincronizza ora | Jetzt synchronisieren
+Cambiar la contraseña | = | Change password | Mudar a senha | Changer le mot de passe | Cambia la password | Passwort ändern
+Cerrar sesión | = | Sign out | Sair da conta | Se déconnecter | Esci | Abmelden
+Lo que hay en este aparato se queda | Lo que hay en este dispositivo se queda | What is on this device stays | O que está neste dispositivo fica | Ce qui est sur cet appareil reste | Ciò che è su questo dispositivo resta | Was auf diesem Gerät ist, bleibt
+Borrar la cuenta | = | Delete account | Apagar a conta | Supprimer le compte | Elimina l'account | Konto löschen
+Borra del servidor la cuenta y todo lo sincronizado | = | Deletes the account and everything synced from the server | Apaga do servidor a conta e tudo o que foi sincronizado | Supprime du serveur le compte et tout ce qui a été synchronisé | Elimina dal server l'account e tutto ciò che è sincronizzato | Löscht das Konto und alles Synchronisierte vom Server
+Sincronizando… | = | Syncing… | Sincronizando… | Synchronisation… | Sincronizzazione… | Wird synchronisiert…
+Al día | = | Up to date | Em dia | À jour | Aggiornato | Aktuell
+Has entrado en tu cuenta | = | You are signed in | Entrou na sua conta | Vous êtes connecté | Hai effettuato l'accesso | Du bist angemeldet
+La sesión ha caducado. Vuelve a entrar en Ajustes. | = | Your session has expired. Sign in again in Settings. | A sessão expirou. Entre de novo em Configurações. | La session a expiré. Reconnectez-vous dans les réglages. | La sessione è scaduta. Accedi di nuovo in Impostazioni. | Die Sitzung ist abgelaufen. Melde dich in den Einstellungen neu an.
+Contraseña cambiada. En los demás aparatos hay que volver a entrar. | Contraseña cambiada. En los demás dispositivos hay que volver a entrar. | Password changed. Sign in again on your other devices. | Senha alterada. É preciso entrar de novo nos outros dispositivos. | Mot de passe changé. Reconnectez-vous sur vos autres appareils. | Password cambiata. Accedi di nuovo sugli altri dispositivi. | Passwort geändert. Melde dich auf den anderen Geräten neu an.
+Cuenta borrada | = | Account deleted | Conta apagada | Compte supprimé | Account eliminato | Konto gelöscht
+El correo o la contraseña no son correctos | = | Wrong email or password | E-mail ou senha incorretos | Adresse ou mot de passe incorrect | Email o password errati | E-Mail oder Passwort falsch
+El código no es correcto o ha caducado | = | The code is wrong or has expired | O código está errado ou expirou | Le code est incorrect ou a expiré | Il codice è errato o scaduto | Der Code ist falsch oder abgelaufen
+Ese correo no es válido | = | That email is not valid | Esse e-mail não é válido | Cette adresse n'est pas valide | Questa email non è valida | Diese E-Mail ist ungültig
+Demasiados intentos. Espera un rato. | = | Too many attempts. Wait a while. | Tentativas demais. Espere um pouco. | Trop de tentatives. Attendez un peu. | Troppi tentativi. Aspetta un po'. | Zu viele Versuche. Warte eine Weile.
+La cuenta está llena | = | The account is full | A conta está cheia | Le compte est plein | L'account è pieno | Das Konto ist voll
+El servidor de cuentas no responde bien. Prueba más tarde. | = | The account server is having problems. Try again later. | O servidor de contas está com problemas. Tente mais tarde. | Le serveur de comptes a un problème. Réessayez plus tard. | Il server degli account ha problemi. Riprova più tardi. | Der Kontoserver hat Probleme. Versuche es später erneut.
+Sin conexión con el servidor de cuentas | = | Cannot reach the account server | Sem ligação ao servidor de contas | Serveur de comptes injoignable | Server degli account non raggiungibile | Kontoserver nicht erreichbar
+La contraseña necesita al menos 10 caracteres | = | The password needs at least 10 characters | A senha precisa de pelo menos 10 caracteres | Le mot de passe doit avoir au moins 10 caractères | La password deve avere almeno 10 caratteri | Das Passwort braucht mindestens 10 Zeichen
+Crear cuenta | = | Create account | Criar conta | Créer un compte | Crea account | Konto erstellen
+Ya tengo cuenta | = | I already have an account | Já tenho conta | J'ai déjà un compte | Ho già un account | Ich habe schon ein Konto
+Pedir otro código | = | Ask for another code | Pedir outro código | Demander un autre code | Chiedi un altro codice | Neuen Code anfordern
+He olvidado la contraseña | Olvidé la contraseña | I forgot my password | Esqueci a senha | Mot de passe oublié | Ho dimenticato la password | Passwort vergessen
+Entrar en tu cuenta | = | Sign in to your account | Entrar na sua conta | Connexion à votre compte | Accedi al tuo account | Bei deinem Konto anmelden
+Mira tu correo | Revisa tu correo | Check your email | Veja o seu e-mail | Consultez vos e-mails | Controlla la tua email | Sieh in deine E-Mails
+Recuperar la contraseña | = | Reset your password | Recuperar a senha | Réinitialiser le mot de passe | Recupera la password | Passwort zurücksetzen
+Lo tuyo, igual en el ordenador y en el móvil. | Lo tuyo, igual en la computadora y en el celular. | Your things, the same on your computer and your phone. | As suas coisas, iguais no computador e no celular. | Vos contenus, identiques sur l'ordinateur et le téléphone. | Le tue cose, uguali su computer e telefono. | Deine Sachen, gleich auf Computer und Handy.
+Tu contraseña no sale de este aparato. Si la olvidas, tendrás que volver a poner los addons y las claves. | Tu contraseña no sale de este dispositivo. Si la olvidas, tendrás que volver a poner los addons y las claves. | Your password never leaves this device. If you forget it, you will have to add your addons and keys again. | A sua senha não sai deste dispositivo. Se a esquecer, terá de pôr de novo os addons e as chaves. | Votre mot de passe ne quitte pas cet appareil. Si vous l'oubliez, il faudra remettre les addons et les clés. | La tua password non esce da questo dispositivo. Se la dimentichi, dovrai rimettere gli addon e le chiavi. | Dein Passwort verlässt dieses Gerät nicht. Vergisst du es, musst du Addons und Schlüssel neu eintragen.
+Te hemos mandado un código de seis cifras. Puede estar en correo no deseado. | = | We sent you a six-digit code. It may be in your spam folder. | Enviámos-lhe um código de seis dígitos. Pode estar no spam. | Nous vous avons envoyé un code à six chiffres. Il peut être dans les indésirables. | Ti abbiamo inviato un codice di sei cifre. Potrebbe essere nello spam. | Wir haben dir einen sechsstelligen Code geschickt. Er kann im Spam-Ordner sein.
+Te mandaremos un código para poner una contraseña nueva. | = | We will send you a code to set a new password. | Vamos enviar-lhe um código para definir uma nova senha. | Nous vous enverrons un code pour définir un nouveau mot de passe. | Ti invieremo un codice per impostare una nuova password. | Wir schicken dir einen Code für ein neues Passwort.
+Escribe el código que te hemos mandado y una contraseña nueva. | = | Enter the code we sent you and a new password. | Escreva o código que enviámos e uma nova senha. | Saisissez le code reçu et un nouveau mot de passe. | Scrivi il codice che ti abbiamo inviato e una nuova password. | Gib den Code und ein neues Passwort ein.
+En los demás aparatos habrá que volver a entrar. | En los demás dispositivos habrá que volver a entrar. | You will have to sign in again on your other devices. | Será preciso entrar de novo nos outros dispositivos. | Il faudra vous reconnecter sur vos autres appareils. | Dovrai accedere di nuovo sugli altri dispositivi. | Auf den anderen Geräten musst du dich neu anmelden.
+No se puede deshacer. Lo que hay en este aparato se queda. | No se puede deshacer. Lo que hay en este dispositivo se queda. | This cannot be undone. What is on this device stays. | Não pode ser desfeito. O que está neste dispositivo fica. | Action irréversible. Ce qui est sur cet appareil reste. | Non si può annullare. Ciò che è su questo dispositivo resta. | Das lässt sich nicht rückgängig machen. Was auf diesem Gerät ist, bleibt.
+Código | = | Code | Código | Code | Codice | Code
+Contraseña actual | = | Current password | Senha atual | Mot de passe actuel | Password attuale | Aktuelles Passwort
+Contraseña | = | Password | Senha | Mot de passe | Password | Passwort
+Correo | = | Email | E-mail | E-mail | Email | E-Mail
+Contraseña nueva | = | New password | Nova senha | Nouveau mot de passe | Nuova password | Neues Passwort
+Un momento… | = | One moment… | Um momento… | Un instant… | Un momento… | Einen Moment…
+Entrar | = | Sign in | Entrar | Se connecter | Accedi | Anmelden
+Enviar código | = | Send code | Enviar código | Envoyer le code | Invia codice | Code senden
+Borrar para siempre | = | Delete forever | Apagar para sempre | Supprimer définitivement | Elimina per sempre | Endgültig löschen
+Aceptar | = | OK | OK | OK | OK | OK
+Cambiar de fuente | = | Change source | Mudar de fonte | Changer de source | Cambia fonte | Quelle wechseln
+Buscando fuentes… | = | Finding sources… | Procurando fontes… | Recherche de sources… | Cerco le fonti… | Quellen werden gesucht…
+Fuente | = | Source | Fonte | Source | Fonte | Quelle
+No hay fuentes | = | No sources | Sem fontes | Aucune source | Nessuna fonte | Keine Quellen
+Descargar solo con wifi | = | Download over Wi-Fi only | Baixar só com wi-fi | Télécharger en Wi-Fi uniquement | Scarica solo con il Wi-Fi | Nur über WLAN herunterladen
+Borrar las descargas ya vistas | = | Delete watched downloads | Apagar os downloads já vistos | Supprimer les téléchargements déjà vus | Elimina i download già visti | Gesehene Downloads löschen
+Al salir del reproductor se borra lo que hayas terminado de ver | = | When you leave the player, whatever you finished watching is deleted | Ao sair do reprodutor, apaga-se o que você terminou de ver | En quittant le lecteur, ce que vous avez fini de regarder est supprimé | Uscendo dal lettore si elimina ciò che hai finito di vedere | Beim Verlassen des Players wird Fertiggesehenes gelöscht
+Esperando al wifi | = | Waiting for Wi-Fi | À espera do wi-fi | En attente du Wi-Fi | In attesa del Wi-Fi | Warten auf WLAN
+Descargar temporada | = | Download season | Baixar temporada | Télécharger la saison | Scarica stagione | Staffel herunterladen
+Ya se está preparando una temporada | = | A season is already being prepared | Já se está a preparar uma temporada | Une saison est déjà en préparation | Una stagione è già in preparazione | Eine Staffel wird bereits vorbereitet
+Buscando fuentes. Episodios: | = | Finding sources. Episodes: | Procurando fontes. Episódios: | Recherche de sources. Épisodes : | Cerco le fonti. Episodi: | Quellen werden gesucht. Folgen:
+Episodios en descargas | = | Episodes added to downloads | Episódios em downloads | Épisodes ajoutés aux téléchargements | Episodi aggiunti ai download | Folgen in Downloads
+Sin fuente segura en tu idioma | = | No sure source in your language | Sem fonte segura no seu idioma | Sans source sûre dans votre langue | Senza fonte sicura nella tua lingua | Ohne sichere Quelle in deiner Sprache
+Avisar de episodios nuevos | = | Notify me of new episodes | Avisar de novos episódios | M'avertir des nouveaux épisodes | Avvisami dei nuovi episodi | Über neue Folgen benachrichtigen
+De las series que sigues, también con Lumbra cerrada | = | For the series you follow, even with Lumbra closed | Das séries que você segue, mesmo com o Lumbra fechado | Pour les séries que vous suivez, même avec Lumbra fermé | Delle serie che segui, anche con Lumbra chiuso | Für Serien, denen du folgst, auch wenn Lumbra geschlossen ist
+No se han podido activar los avisos | = | Notifications could not be turned on | Não foi possível ativar os avisos | Impossible d'activer les notifications | Impossibile attivare gli avvisi | Benachrichtigungen konnten nicht aktiviert werden

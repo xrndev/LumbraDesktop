@@ -7,15 +7,18 @@ mod files;
 mod fit;
 mod gl;
 #[doc(hidden)]
+mod cloud;
 pub mod device;
 #[cfg(feature = "guion")]
 mod guion;
 mod images;
+pub mod notices;
 mod offline;
 mod playback;
 mod settings;
 mod shelf;
 mod sources;
+mod thumbs;
 mod tv;
 
 slint::include_modules!();
@@ -95,7 +98,27 @@ pub fn run(target: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(target) = target { app.open_external(&target) }
     ui.run()?;
     app.close_player();
+    app.finish_update();
     app::App::finish();
     runtime.shutdown_timeout(std::time::Duration::from_millis(500));
     Ok(())
+}
+
+/// Vacía la cola de descargas sin interfaz, para el servicio de Android. `tell`: título, detalle y tanto por ciento
+/// (-1 si no se sabe, 100 al terminar y -2 si ha fallado).
+pub fn download_queue(dir: &std::path::Path, wifi: impl Fn() -> bool, tell: impl Fn(&str, &str, i32)) {
+    use lumbra_core::{Error, download::{self, Report}, http, store::Store};
+    let work = || -> lumbra_core::Result<()> {
+        let store = Store::open(&dir.join("lumbra.db"))?;
+        let client = http::client()?;
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| Error::Storage(e.to_string()))?;
+        let allowed = || wifi() || !store.setting(1, offline::WIFI).ok().flatten().unwrap_or(false);
+        rt.block_on(download::work(&store, &client, allowed, |r| match r {
+            Report::Working { title, done, total, speed } => tell(title, &format!("{} / {} · {:.1} MB/s", offline::size(done), if total > 0 { offline::size(total) } else { "?".into() }, speed as f64 / 1e6), if total > 0 { (done * 100 / total).min(99) as i32 } else { -1 }),
+            Report::Waiting { title } => tell(title, "Wi-Fi…", -1),
+            Report::Done { title, size } => tell(title, &offline::size(size), 100),
+            Report::Failed { title } => tell(title, "", -2),
+        }))
+    };
+    if let Err(e) = work() { eprintln!("descargas: {e}") }
 }

@@ -1,0 +1,6 @@
+target
+third_party
+.git
+.claude
+**/.env
+**/*.db*

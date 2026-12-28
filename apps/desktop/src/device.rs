@@ -13,6 +13,15 @@ pub enum Screen {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level { Brightness, Volume }
 
+/// Lo que se está viendo, para los controles de fuera de la aplicación.
+#[derive(Debug, Clone)]
+pub struct Now { pub title: String, pub paused: bool, pub position: f64, pub duration: f64, pub speed: f64, pub next: bool }
+/// Lo que se pide desde ellos.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Order { Play, Pause, Next, Forward, Back, Seek(f64) }
+/// Desde cualquier hilo.
+pub fn order(o: Order) { let _ = slint::invoke_from_event_loop(move || crate::app::with(|a| a.obey(o))); }
+
 /// Lo que solo existe en Android; lo pone su arranque.
 pub trait Device: Send + Sync {
     fn keep_on(&self, on: bool);
@@ -22,8 +31,13 @@ pub trait Device: Send + Sync {
     /// De 0 a 1.
     fn level(&self, what: Level) -> f32;
     fn set_level(&self, what: Level, to: f32);
-    /// Aviso de la descarga en marcha: título, detalle y tanto por ciento. Mientras está, Android no corta la aplicación.
-    fn download(&self, now: Option<(&str, &str, i32)>);
+    /// Arranca el servicio de descargas, que sigue aunque se cierre la aplicación.
+    fn download(&self);
+    fn playing(&self, now: Option<Now>);
+    /// Avisos de episodios nuevos con la aplicación cerrada. `ask`: pedir permiso si falta.
+    fn notices(&self, on: bool, ask: bool);
+    /// Instala una versión nueva ya comprobada.
+    fn install(&self, path: &str);
 }
 pub static DEVICE: std::sync::OnceLock<Box<dyn Device>> = std::sync::OnceLock::new();
 fn with(f: impl FnOnce(&dyn Device)) { if let Some(d) = DEVICE.get() { f(&**d) } }
@@ -47,7 +61,13 @@ pub fn screen(to: Screen) { if touch() { with(|d| d.screen(to)) } }
 pub fn float(auto: bool, now: bool, size: (i32, i32)) { if touch() { with(|d| d.float(auto, now, size)) } }
 pub fn level(what: Level) -> f32 { DEVICE.get().map_or(0.5, |d| d.level(what)) }
 pub fn set_level(what: Level, to: f32) { with(|d| d.set_level(what, to)) }
-pub fn download(now: Option<(&str, &str, i32)>) { with(|d| d.download(now)) }
+#[cfg(target_os = "android")]
+pub fn download() { with(|d| d.download()) }
+#[cfg(target_os = "android")]
+pub fn notices(on: bool, ask: bool) { with(|d| d.notices(on, ask)) }
+#[cfg(target_os = "android")]
+pub fn install(path: &str) { with(|d| d.install(path)) }
+pub fn playing(now: Option<Now>) { with(|d| d.playing(now)) }
 
 /// El aparato se maneja con el dedo. Las teles usan las pantallas de mando.
 pub static TOUCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

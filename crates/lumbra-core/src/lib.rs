@@ -13,6 +13,7 @@ pub mod release;
 pub mod share;
 pub mod skip;
 pub mod store;
+pub mod sync;
 pub mod time;
 pub mod tmdb;
 pub mod trakt;

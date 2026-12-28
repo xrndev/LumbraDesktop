@@ -1,5 +1,5 @@
 #!/bin/sh
-# Crea target/android/Lumbra-<versión>-<procesador>.apk, firmado con una clave de pruebas. Uso: scripts/android.sh [arm64|arm|x86_64] [rapido|release]
+# Crea target/android/Lumbra-<versión>-<procesador>.apk. Uso: scripts/android.sh [arm64|arm|x86_64] [rapido|release]
 cd "$(dirname "$0")/.." || exit 1
 . scripts/android-entorno.sh "${1:-arm64}"
 PROFILE="${2:-rapido}"; OUT=target/android; TOOLS="$SDK/build-tools/36.0.0"; JAR="$SDK/platforms/android-36/android.jar"
@@ -12,6 +12,8 @@ cp Cargo.lock "$OUT/Cargo.lock.antes"
 FROM=$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/i-slint-core-1.19.1 | head -1)
 [ -d "$OUT/i-slint-core" ] || { cp -r "$FROM" "$OUT/i-slint-core.a" && patch -s -p1 -d "$OUT/i-slint-core.a" < scripts/slint-gestos.patch && mv "$OUT/i-slint-core.a" "$OUT/i-slint-core" || exit 1; }
 CARGO_ANDROID="$CARGO_ANDROID --config patch.crates-io.i-slint-core.path=\"$(cygpath -m "$PWD")/$OUT/i-slint-core\""
+# Donde la aplicación busca versiones nuevas. LUMBRA_CUENTAS, si está, es el servidor de cuentas.
+export LUMBRA_REPO="${LUMBRA_REPO:-xrndev/LumbraDesktop}"
 FEATURES=; [ "$PROFILE" = rapido ] && FEATURES="--features prueba"
 cargo build -p lumbra-android $FEATURES --profile "$PROFILE" $CARGO_ANDROID --message-format short 2>&1 | grep -E "error|warning|Finished"
 cp "$OUT/Cargo.lock.antes" Cargo.lock
@@ -28,7 +30,13 @@ rm -rf "$DIR/clases"; mkdir -p "$DIR/clases"
 "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$TOOLS/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$JAR" --output "$DIR" "$DIR"/clases/app/lumbra/*.class || exit 1
 (cd "$DIR" && "${JAVA_HOME:+$JAVA_HOME/bin/}jar" uf base.apk lib classes.dex) || exit 1
 "$TOOLS/zipalign.exe" -f -P 16 4 "$DIR/base.apk" "$DIR/alineado.apk" || exit 1
-KEY="$OUT/pruebas.keystore"
-[ -f "$KEY" ] || "${JAVA_HOME:+$JAVA_HOME/bin/}keytool" -genkeypair -keystore "$KEY" -storepass android -alias pruebas -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Lumbra >/dev/null 2>&1
+# La firma definitiva vive fuera del repositorio. Sin ella no se podrían publicar más actualizaciones: hay que tener copia.
+FIRMA="${LUMBRA_FIRMA:-$HOME/.lumbra-firma}"
+if [ -f "$FIRMA/lumbra.keystore" ]; then KEY="$FIRMA/lumbra.keystore"; PASS="file:$(cygpath -m "$FIRMA/clave.txt")"
+else
+  echo "AVISO: firmado con una clave de pruebas; no sirve para publicar"
+  KEY="$OUT/pruebas.keystore"; PASS=pass:android
+  [ -f "$KEY" ] || "${JAVA_HOME:+$JAVA_HOME/bin/}keytool" -genkeypair -keystore "$KEY" -storepass android -alias pruebas -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Lumbra >/dev/null 2>&1
+fi
 APK="$OUT/Lumbra-$VERSION-$ABI.apk"
-"${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$TOOLS/lib/apksigner.jar" sign --ks "$KEY" --ks-pass pass:android --out "$APK" "$DIR/alineado.apk" && ls -la "$APK"
+"${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$TOOLS/lib/apksigner.jar" sign --ks "$(cygpath -m "$KEY")" --ks-pass "$PASS" --out "$APK" "$DIR/alineado.apk" && ls -la "$APK"

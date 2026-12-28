@@ -23,6 +23,9 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "German"
 
 Section
+  ; En silencio la lanza Lumbra al cerrarse: hay que esperar a que suelte sus ficheros.
+  IfSilent 0 +2
+    Sleep 4000
   SetOutPath "$INSTDIR"
   ClearErrors
   File "${ROOT}\target\release\lumbra.exe"
@@ -52,4 +55,6 @@ Section Uninstall
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Lumbra.lnk"
   DeleteRegKey HKCU "${KEY}"
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\app.lumbra"
+  nsExec::Exec 'schtasks /Delete /TN "Lumbra avisos" /F'
 SectionEnd

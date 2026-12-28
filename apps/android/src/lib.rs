@@ -1,9 +1,10 @@
 //! Arranque de Lumbra en Android. Todo lo demás es la misma aplicación que en el escritorio.
 #![cfg(target_os = "android")]
 use slint::android::{AndroidApp, android_activity::WindowManagerFlags};
-use jni::objects::{JClass, JObject, JString};
-use jni::{jni_sig, jni_str};
-use lumbra_desktop::device::{self, Device, Level, Screen};
+use jni::objects::{JClass, JObject, JObjectArray, JString};
+use jni::{EnvUnowned, jni_sig, jni_str};
+use lumbra_desktop::device::{self, Device, Level, Now, Order, Screen};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use slint::android::android_activity::ndk::configuration::{Touchscreen, UiModeType};
 use std::ffi::{c_int, c_void};
 
@@ -96,16 +97,63 @@ impl Device for Phone {
             Level::Brightness => env.call_static_method(class, jni_str!("ponBrillo"), jni_sig!("(Landroid/app/Activity;F)V"), &[activity.into(), to.into()]).map(drop),
         });
     }
-    fn download(&self, now: Option<(&str, &str, i32)>) {
-        let now = now.map(|(t, d, p)| (t.to_string(), d.to_string(), p));
-        self.later(move |(env, class, activity)| {
-            let (title, detail, part) = match &now {
-                Some((t, d, p)) => (JString::new(env, t)?, JString::new(env, d)?, *p),
-                None => (JString::null(), JString::null(), 0),
-            };
-            env.call_static_method(class, jni_str!("descarga"), jni_sig!("(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;I)V"), &[activity.into(), (&title).into(), (&detail).into(), part.into()]).map(drop)
-        });
+    fn download(&self) {
+        self.later(|(env, class, activity)| env.call_static_method(class, jni_str!("descarga"), jni_sig!("(Landroid/app/Activity;)V"), &[activity.into()]).map(drop));
     }
+    fn playing(&self, now: Option<Now>) {
+        let call = move |(env, class, activity): Java| {
+            let title = match &now { Some(n) => JString::new(env, &n.title)?, None => JString::null() };
+            let n = now.unwrap_or(Now { title: String::new(), paused: true, position: 0.0, duration: 0.0, speed: 1.0, next: false });
+            env.call_static_method(class, jni_str!("reproduce"), jni_sig!("(Landroid/app/Activity;Ljava/lang/String;ZJJFZ)V"),
+                &[activity.into(), (&title).into(), n.paused.into(), ((n.position * 1000.0) as i64).into(), ((n.duration * 1000.0) as i64).into(), (n.speed as f32).into(), n.next.into()]).map(drop)
+        };
+        self.later(call);
+    }
+    fn notices(&self, on: bool, ask: bool) {
+        self.later(move |(env, class, activity)| env.call_static_method(class, jni_str!("avisos"), jni_sig!("(Landroid/app/Activity;ZZ)V"), &[activity.into(), on.into(), ask.into()]).map(drop));
+    }
+    fn install(&self, path: &str) {
+        let path = path.to_string();
+        self.later(move |(env, class, activity)| { let p = JString::new(env, &path)?; env.call_static_method(class, jni_str!("instala"), jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)V"), &[activity.into(), (&p).into()]).map(drop) });
+    }
+}
+
+// ---- Lo que Java pide a Rust ----
+type Outcome<T> = jni::errors::Result<T>;
+/// Los números son los de `Mando.java`.
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_lumbra_Movil_orden<'a>(_env: EnvUnowned<'a>, _class: JClass<'a>, what: i32, value: i64) {
+    device::order(match what { 1 => Order::Play, 2 => Order::Pause, 3 => Order::Next, 4 => Order::Forward, 5 => Order::Back, 6 => Order::Seek(value as f64 / 1000.0), _ => return });
+}
+/// Hay una red sin límite de datos.
+static WIFI: AtomicBool = AtomicBool::new(false);
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_lumbra_Descargas_wifi<'a>(_env: EnvUnowned<'a>, _class: JClass<'a>, on: bool) { WIFI.store(on, Relaxed) }
+/// En el proceso del servicio: descarga hasta vaciar la cola.
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_lumbra_Descargas_trabaja<'a>(mut env: EnvUnowned<'a>, class: JClass<'a>, dir: JString<'a>) {
+    env.with_env(|env| -> Outcome<()> {
+        let dir = std::path::PathBuf::from(dir.to_string());
+        let env = std::cell::RefCell::new(env);
+        lumbra_desktop::download_queue(&dir, || WIFI.load(Relaxed), |title, detail, part| {
+            let r = env.borrow_mut().with_local_frame(8, |env| -> Outcome<()> {
+                let (t, d) = (JString::new(env, title)?, JString::new(env, detail)?);
+                env.call_static_method(&class, jni_str!("avisa"), jni_sig!("(Ljava/lang/String;Ljava/lang/String;I)V"), &[(&t).into(), (&d).into(), part.into()]).map(drop)
+            });
+            if let Err(e) = r { eprintln!("aviso: {e}") }
+        });
+        Ok(())
+    }).resolve::<jni::errors::LogErrorAndDefault>()
+}
+/// Título y detalle de cada episodio nuevo, seguidos.
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_lumbra_Avisos_novedades<'a>(mut env: EnvUnowned<'a>, _class: JClass<'a>, dir: JString<'a>) -> JObjectArray<'a, JString<'a>> {
+    env.with_env(|env| -> Outcome<_> {
+        let all = lumbra_desktop::notices::pending(std::path::Path::new(&dir.to_string()));
+        let out = JObjectArray::<JString>::new(env, all.len() * 2, JString::null())?;
+        for (i, s) in all.iter().flat_map(|(t, d)| [t, d]).enumerate() { let s = JString::new(env, s)?; out.set_element(env, i, s)?; }
+        Ok(out)
+    }).resolve::<jni::errors::LogErrorAndDefault>()
 }
 
 #[unsafe(no_mangle)]
@@ -131,7 +179,6 @@ fn android_main(app: AndroidApp) {
     // O la dirección escrita en `prueba.txt`.
     let test = test.or_else(|| std::env::var("LUMBRA_DATA").ok().filter(|_| cfg!(feature = "prueba")).and_then(|d| std::fs::read_to_string(format!("{d}/prueba.txt")).ok()).map(|s| s.trim().to_string()));
     if let Err(e) = lumbra_desktop::run(test) { eprintln!("{e}") }
-    device::download(None);
     // Android puede reabrir la aplicación en el mismo proceso, y la interfaz solo se prepara una vez.
     std::process::exit(0);
 }

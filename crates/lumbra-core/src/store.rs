@@ -9,7 +9,8 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Cambios de la base, en orden. Los publicados no se tocan: cada cambio nuevo se añade al final.
-const MIGRATIONS: [&str; 4] = ["
+/// Desde el quinto, `sync` apunta qué ha cambiado y cuándo; `sync_quiet` con una fila hace que no se apunte.
+const MIGRATIONS: [&str; 6] = ["
 CREATE TABLE profile(id INTEGER PRIMARY KEY, name TEXT NOT NULL, color INTEGER NOT NULL DEFAULT 0);
 INSERT INTO profile(id, name) VALUES (1, '');
 CREATE TABLE setting(profile INTEGER NOT NULL REFERENCES profile ON DELETE CASCADE, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(profile, key)) WITHOUT ROWID;
@@ -25,7 +26,88 @@ CREATE TABLE list_item(list INTEGER NOT NULL REFERENCES list ON DELETE CASCADE, 
 ALTER TABLE profile ADD COLUMN pin TEXT;
 ALTER TABLE profile ADD COLUMN kids INTEGER NOT NULL DEFAULT 0;", "
 CREATE TABLE offline(id INTEGER PRIMARY KEY, profile INTEGER NOT NULL REFERENCES profile ON DELETE CASCADE, video TEXT NOT NULL, title TEXT NOT NULL, poster TEXT, wanted TEXT NOT NULL,
-  url TEXT NOT NULL, headers TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, ready INTEGER NOT NULL DEFAULT 0, UNIQUE(profile, video));"];
+  url TEXT NOT NULL, headers TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, ready INTEGER NOT NULL DEFAULT 0, UNIQUE(profile, video));", "
+ALTER TABLE profile ADD COLUMN uid TEXT;
+UPDATE profile SET uid = CASE id WHEN 1 THEN 'main' ELSE lower(hex(randomblob(8))) END;
+ALTER TABLE list ADD COLUMN uid TEXT;
+UPDATE list SET uid = lower(hex(randomblob(8)));
+CREATE TABLE sync(kind TEXT NOT NULL, key TEXT NOT NULL, updated INTEGER NOT NULL, deleted INTEGER NOT NULL, dirty INTEGER NOT NULL, PRIMARY KEY(kind, key)) WITHOUT ROWID;
+CREATE INDEX sync_dirty ON sync(dirty) WHERE dirty = 1;
+CREATE TABLE sync_quiet(x INTEGER);
+CREATE TRIGGER sync_library_add AFTER INSERT ON library BEGIN
+  INSERT INTO sync SELECT 'library', p.uid || '/' || NEW.id, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 FROM profile p WHERE p.id = NEW.profile AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_library_change AFTER UPDATE ON library BEGIN
+  INSERT INTO sync SELECT 'library', p.uid || '/' || NEW.id, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 FROM profile p WHERE p.id = NEW.profile AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_library_remove AFTER DELETE ON library BEGIN
+  INSERT INTO sync SELECT 'library', p.uid || '/' || OLD.id, CAST(unixepoch('subsec') * 1000 AS INTEGER), 1, 1 FROM profile p WHERE p.id = OLD.profile AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_progress_add AFTER INSERT ON progress BEGIN
+  INSERT INTO sync SELECT 'progress', p.uid || '/' || NEW.video, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 FROM profile p WHERE p.id = NEW.profile AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_progress_change AFTER UPDATE ON progress BEGIN
+  INSERT INTO sync SELECT 'progress', p.uid || '/' || NEW.video, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 FROM profile p WHERE p.id = NEW.profile AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_progress_remove AFTER DELETE ON progress BEGIN
+  INSERT INTO sync SELECT 'progress', p.uid || '/' || OLD.video, CAST(unixepoch('subsec') * 1000 AS INTEGER), 1, 1 FROM profile p WHERE p.id = OLD.profile AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_list_item_add AFTER INSERT ON list_item BEGIN
+  INSERT INTO sync SELECT 'list_item', l.uid || '/' || NEW.id, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 FROM list l WHERE l.id = NEW.list AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_list_item_change AFTER UPDATE ON list_item BEGIN
+  INSERT INTO sync SELECT 'list_item', l.uid || '/' || NEW.id, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 FROM list l WHERE l.id = NEW.list AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_list_item_remove AFTER DELETE ON list_item BEGIN
+  INSERT INTO sync SELECT 'list_item', l.uid || '/' || OLD.id, CAST(unixepoch('subsec') * 1000 AS INTEGER), 1, 1 FROM list l WHERE l.id = OLD.list AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_addon_add AFTER INSERT ON addon BEGIN
+  INSERT INTO sync SELECT 'addon', NEW.url, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1  WHERE NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_addon_change AFTER UPDATE ON addon BEGIN
+  INSERT INTO sync SELECT 'addon', NEW.url, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1  WHERE NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_addon_remove AFTER DELETE ON addon BEGIN
+  INSERT INTO sync SELECT 'addon', OLD.url, CAST(unixepoch('subsec') * 1000 AS INTEGER), 1, 1  WHERE NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_setting_add AFTER INSERT ON setting BEGIN
+  INSERT INTO sync SELECT 'setting', p.uid || '/' || NEW.key, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 FROM profile p WHERE p.id = NEW.profile AND (NEW.key IN ('settings', 'learned-spanish', 'marked-spanish') OR NEW.key LIKE 'tracks:%') AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+  INSERT INTO sync SELECT 'addon', 'plugins', CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 WHERE NEW.key = 'plugins' AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_setting_change AFTER UPDATE ON setting BEGIN
+  INSERT INTO sync SELECT 'setting', p.uid || '/' || NEW.key, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 FROM profile p WHERE p.id = NEW.profile AND (NEW.key IN ('settings', 'learned-spanish', 'marked-spanish') OR NEW.key LIKE 'tracks:%') AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+  INSERT INTO sync SELECT 'addon', 'plugins', CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 WHERE NEW.key = 'plugins' AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_setting_remove AFTER DELETE ON setting BEGIN
+  INSERT INTO sync SELECT 'setting', p.uid || '/' || OLD.key, CAST(unixepoch('subsec') * 1000 AS INTEGER), 1, 1 FROM profile p WHERE p.id = OLD.profile AND (OLD.key IN ('settings', 'learned-spanish', 'marked-spanish') OR OLD.key LIKE 'tracks:%') AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+  INSERT INTO sync SELECT 'addon', 'plugins', CAST(unixepoch('subsec') * 1000 AS INTEGER), 1, 1 WHERE OLD.key = 'plugins' AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_profile_add AFTER INSERT ON profile BEGIN
+  UPDATE profile SET uid = CASE NEW.id WHEN 1 THEN 'main' ELSE lower(hex(randomblob(8))) END WHERE id = NEW.id AND uid IS NULL;
+  INSERT INTO sync SELECT 'profile', uid, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 FROM profile WHERE id = NEW.id AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_profile_change AFTER UPDATE ON profile BEGIN
+  INSERT INTO sync SELECT 'profile', NEW.uid, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 WHERE NEW.uid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_profile_remove AFTER DELETE ON profile BEGIN
+  INSERT INTO sync SELECT 'profile', OLD.uid, CAST(unixepoch('subsec') * 1000 AS INTEGER), 1, 1 WHERE OLD.uid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_list_add AFTER INSERT ON list BEGIN
+  UPDATE list SET uid = lower(hex(randomblob(8))) WHERE id = NEW.id AND uid IS NULL;
+  INSERT INTO sync SELECT 'list', uid, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 FROM list WHERE id = NEW.id AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_list_change AFTER UPDATE ON list BEGIN
+  INSERT INTO sync SELECT 'list', NEW.uid, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 WHERE NEW.uid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+CREATE TRIGGER sync_list_remove AFTER DELETE ON list BEGIN
+  INSERT INTO sync SELECT 'list', OLD.uid, CAST(unixepoch('subsec') * 1000 AS INTEGER), 1, 1 WHERE OLD.uid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;", "
+ALTER TABLE offline ADD COLUMN paused INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE offline ADD COLUMN error TEXT;
+ALTER TABLE offline ADD COLUMN done INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE offline ADD COLUMN total INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE offline ADD COLUMN speed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE offline ADD COLUMN beat INTEGER NOT NULL DEFAULT 0;"];
 
 /// Tablas de la copia de seguridad, sin las descargas, que son ficheros de este equipo. Van con las que otras necesitan delante.
 const TABLES: [&str; 7] = ["profile", "setting", "addon", "library", "progress", "list", "list_item"];
@@ -57,14 +139,24 @@ pub struct Progress {
 
 /// Vídeo descargado o por descargar. `wanted` es de la aplicación: lo necesario para reproducirlo.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Offline { pub id: i64, pub profile: i64, pub video: String, pub title: String, pub poster: Option<String>, pub wanted: String, pub url: String, pub headers: Vec<(String, String)>, pub path: String, pub size: u64, pub ready: bool }
+pub struct Offline { pub id: i64, pub profile: i64, pub video: String, pub title: String, pub poster: Option<String>, pub wanted: String, pub url: String, pub headers: Vec<(String, String)>, pub path: String, pub size: u64, pub ready: bool,
+    pub paused: bool, pub error: Option<String>, pub done: u64, pub total: u64,
+    /// Bytes por segundo; negativo si espera al wifi.
+    pub speed: i64,
+    /// Última señal de quien la descarga, en milisegundos.
+    pub beat: i64 }
+impl Offline {
+    pub fn pending(&self) -> bool { !self.ready && !self.paused && self.error.is_none() }
+    /// Alguien la está descargando ahora mismo.
+    pub fn active(&self) -> bool { self.pending() && now() - self.beat < 5000 }
+}
 
 #[derive(Debug, Clone)]
 pub struct StoredAddon { pub url: String, pub manifest: crate::addon::Manifest, pub enabled: bool }
 
 pub struct Store(Mutex<Connection>);
 
-fn now() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) }
+pub(crate) fn now() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) }
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> { Self::prepare(Connection::open(path)?) }
@@ -85,7 +177,7 @@ impl Store {
         }
         Ok(Self(Mutex::new(c)))
     }
-    fn db(&self) -> MutexGuard<'_, Connection> { self.0.lock().unwrap_or_else(|e| e.into_inner()) }
+    pub(crate) fn db(&self) -> MutexGuard<'_, Connection> { self.0.lock().unwrap_or_else(|e| e.into_inner()) }
 
     pub fn profiles(&self) -> Result<Vec<Profile>> {
         let db = self.db();
@@ -225,21 +317,27 @@ impl Store {
     /// Las de un perfil, o todas.
     pub fn offline(&self, profile: Option<i64>) -> Result<Vec<Offline>> {
         let db = self.db();
-        let mut q = db.prepare_cached("SELECT id, profile, video, title, poster, wanted, url, headers, path, size, ready FROM offline WHERE ?1 IS NULL OR profile = ?1 ORDER BY id")?;
-        Ok(q.query_map([profile], |r| Ok(Offline { id: r.get(0)?, profile: r.get(1)?, video: r.get(2)?, title: r.get(3)?, poster: r.get(4)?, wanted: r.get(5)?, url: r.get(6)?, headers: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default(), path: r.get(8)?, size: r.get::<_, i64>(9)? as u64, ready: r.get(10)? }))?.collect::<rusqlite::Result<_>>()?)
+        let mut q = db.prepare_cached("SELECT id, profile, video, title, poster, wanted, url, headers, path, size, ready, paused, error, done, total, speed, beat FROM offline WHERE ?1 IS NULL OR profile = ?1 ORDER BY id")?;
+        Ok(q.query_map([profile], |r| Ok(Offline { id: r.get(0)?, profile: r.get(1)?, video: r.get(2)?, title: r.get(3)?, poster: r.get(4)?, wanted: r.get(5)?, url: r.get(6)?, headers: serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or_default(), path: r.get(8)?, size: r.get::<_, i64>(9)? as u64, ready: r.get(10)?,
+            paused: r.get(11)?, error: r.get(12)?, done: r.get::<_, i64>(13)? as u64, total: r.get::<_, i64>(14)? as u64, speed: r.get(15)?, beat: r.get(16)? }))?.collect::<rusqlite::Result<_>>()?)
     }
     /// Añade una descarga, o cambia su dirección si ya estaba y no ha terminado.
     pub fn add_offline(&self, o: &Offline) -> Result<()> {
         self.db().execute("INSERT INTO offline(profile, video, title, poster, wanted, url, headers, path) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-            ON CONFLICT(profile, video) DO UPDATE SET url = ?6, headers = ?7, path = ?8 WHERE ready = 0", params![o.profile, o.video, o.title, o.poster, o.wanted, o.url, serde_json::to_string(&o.headers)?, o.path])?;
+            ON CONFLICT(profile, video) DO UPDATE SET url = ?6, headers = ?7, path = ?8, paused = 0, error = NULL WHERE ready = 0", params![o.profile, o.video, o.title, o.poster, o.wanted, o.url, serde_json::to_string(&o.headers)?, o.path])?;
         Ok(())
     }
-    /// Al terminar se olvida la dirección, que puede llevar claves.
-    pub fn finish_offline(&self, id: i64, size: u64) -> Result<()> {
-        self.db().execute("UPDATE offline SET ready = 1, size = ?, url = '', headers = '[]' WHERE id = ?", params![size as i64, id])?;
-        Ok(())
+    /// Apunta el avance y devuelve la descarga como está ahora, si no la han quitado.
+    pub fn beat_offline(&self, id: i64, done: u64, total: u64, speed: i64) -> Result<Option<Offline>> {
+        self.db().execute("UPDATE offline SET done = ?, total = ?, speed = ?, beat = ? WHERE id = ?", params![done as i64, total as i64, speed, now(), id])?;
+        Ok(self.offline(None)?.into_iter().find(|o| o.id == id))
     }
-    pub fn size_offline(&self, id: i64, size: u64) -> Result<()> { self.db().execute("UPDATE offline SET size = ? WHERE id = ?", params![size as i64, id])?; Ok(()) }
+    pub fn pause_offline(&self, id: i64, paused: bool) -> Result<()> { self.db().execute("UPDATE offline SET paused = ?, error = NULL, beat = 0 WHERE id = ?", params![paused, id])?; Ok(()) }
+    pub fn fail_offline(&self, id: i64, error: &str) -> Result<()> { self.db().execute("UPDATE offline SET error = ?, beat = 0 WHERE id = ?", params![error, id])?; Ok(()) }
+    /// Al terminar se olvida la dirección, que puede llevar claves. Falso si la han quitado mientras tanto.
+    pub fn finish_offline(&self, id: i64, size: u64) -> Result<bool> {
+        Ok(self.db().execute("UPDATE offline SET ready = 1, size = ?, url = '', headers = '[]' WHERE id = ?", params![size as i64, id])? > 0)
+    }
     pub fn remove_offline(&self, id: i64) -> Result<()> { self.db().execute("DELETE FROM offline WHERE id = ?", [id])?; Ok(()) }
 
     pub fn save_progress(&self, profile: i64, p: &Progress) -> Result<()> {
@@ -283,7 +381,8 @@ impl Store {
         let db = self.db();
         let mut out = json!({ "lumbra": 1, "schema": MIGRATIONS.len() });
         for table in TABLES {
-            let mut q = db.prepare(&format!("SELECT * FROM {table}"))?;
+            // La cuenta de este equipo no es de quien reciba la copia.
+            let mut q = db.prepare(&format!("SELECT * FROM {table}{}", if table == "setting" { " WHERE key <> 'sync'" } else { "" }))?;
             let names: Vec<String> = q.column_names().map(Into::into).collect();
             let rows = q.query_map([], |r| {
                 let mut o = serde_json::Map::new();
@@ -305,6 +404,7 @@ impl Store {
         let kept = self.offline(None)?;
         let mut db = self.db();
         let tx = db.transaction()?;
+        let account: Option<String> = tx.query_row("SELECT value FROM setting WHERE profile = 1 AND key = 'sync'", [], |r| r.get(0)).optional()?;
         for table in TABLES.iter().rev() { tx.execute(&format!("DELETE FROM {table}"), [])?; }
         for table in TABLES {
             let known: Vec<String> = tx.prepare(&format!("SELECT * FROM {table} LIMIT 0"))?.column_names().map(Into::into).collect();
@@ -327,10 +427,12 @@ impl Store {
                 tx.execute(&format!("INSERT INTO {table}({}) VALUES ({marks})", used.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")), rusqlite::params_from_iter(values))?;
             }
         }
+        tx.execute("DELETE FROM setting WHERE key = 'sync'", [])?;
+        if let Some(a) = account { tx.execute("INSERT INTO setting VALUES (1, 'sync', ?)", [a])?; }
         // Los vídeos descargados siguen en el disco: si su perfil ya no existe, pasan al principal.
         for o in kept {
-            tx.execute("INSERT OR IGNORE INTO offline SELECT ?1, COALESCE((SELECT id FROM profile WHERE id = ?2), 1), ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11",
-                params![o.id, o.profile, o.video, o.title, o.poster, o.wanted, o.url, serde_json::to_string(&o.headers)?, o.path, o.size as i64, o.ready])?;
+            tx.execute("INSERT OR IGNORE INTO offline(id, profile, video, title, poster, wanted, url, headers, path, size, ready, paused, error) SELECT ?1, COALESCE((SELECT id FROM profile WHERE id = ?2), 1), ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13",
+                params![o.id, o.profile, o.video, o.title, o.poster, o.wanted, o.url, serde_json::to_string(&o.headers)?, o.path, o.size as i64, o.ready, o.paused, o.error])?;
         }
         Ok(tx.commit()?)
     }

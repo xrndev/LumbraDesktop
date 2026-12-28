@@ -115,6 +115,8 @@ pub fn start(app: &Rc<App>) -> Option<Timer> {
                 until = Instant::now() + Duration::from_millis(16);
             }
             "text" => for c in arg.chars() { send(c.to_string().into()) },
+            // El último código de seis cifras que haya escrito el servidor de cuentas de prueba.
+            "code" => for c in std::fs::read_to_string(arg).unwrap_or_default().trim().chars().rev().take(6).collect::<Vec<_>>().into_iter().rev() { send(c.to_string().into()) },
             "shot" => match app.ui.window().take_snapshot() {
                 Ok(b) => { let _ = image::save_buffer(out.join(format!("{arg}.png")), b.as_bytes(), b.width(), b.height(), image::ExtendedColorType::Rgba8); }
                 Err(e) => log += &format!("captura {arg}: {e}\n"),

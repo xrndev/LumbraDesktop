@@ -17,6 +17,10 @@ pub const RENDER_OPENGL_INIT: c_int = 2;
 pub const RENDER_OPENGL_FBO: c_int = 3;
 pub const RENDER_FLIP_Y: c_int = 4;
 pub const RENDER_BLOCK_FOR_TARGET: c_int = 12;
+pub const RENDER_SW_SIZE: c_int = 17;
+pub const RENDER_SW_FORMAT: c_int = 18;
+pub const RENDER_SW_STRIDE: c_int = 19;
+pub const RENDER_SW_POINTER: c_int = 20;
 
 #[repr(C)]
 pub struct Event {

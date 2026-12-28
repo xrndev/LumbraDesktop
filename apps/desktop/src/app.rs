@@ -13,7 +13,7 @@ use lumbra_core::store::{LibraryItem, Progress, Store, StoredAddon};
 use crate::account::Ask;
 use crate::browse::Browsing;
 use lumbra_core::news::{self, Aired};
-use lumbra_core::{Error, http, platforms, plugin, time, tmdb, update, voice};
+use lumbra_core::{Error, http, platforms, plugin, tmdb, update, voice};
 use lumbra_mpv::Player;
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel, invoke_from_event_loop};
@@ -51,7 +51,12 @@ pub struct State {
     /// Fichas a las que volver desde sus parecidos, con su imagen y lo que se estaba explorando.
     pub trail: Vec<(Open, Image, Browsing)>,
     /// Lo que se abra a continuación es el episodio siguiente.
+    /// Instalador ya descargado, para cuando se cierre.
+    pub update_file: Option<PathBuf>,
+    pub batch: Option<crate::sources::Batch>,
     pub keep_speed: bool,
+    /// Segundo en el que seguir al cambiar de fuente.
+    pub resume_at: Option<f64>,
     pub sources: SourceState,
     pub playing: Option<Playing>,
     /// Español que contiene de verdad cada archivo ya abierto.
@@ -92,6 +97,7 @@ pub struct App {
     pub fullscreen: Cell<bool>,
     pub before_float: Cell<Option<slint::LogicalSize>>,
     pub offline: crate::offline::Queue, pub tv: crate::tv::Tv,
+    pub cloud: crate::cloud::Cloud, pub thumbs: crate::thumbs::Thumbs,
     /// El dibujo del vídeo se prepara en la primera reproducción: ocupa mucha memoria.
     pub video_ready: Cell<bool>,
     pub waiting: RefCell<Option<String>>,
@@ -133,11 +139,11 @@ impl App {
             st: RefCell::new(State {
                 profile, settings: Settings::default(), addons: store.addons()?, plugins: store.setting(1, "plugins")?.unwrap_or_default(),
                 home: Shelf::default(), search: Shelf::default(), library: Shelf::default(), browse: Shelf::default(), browsing: Browsing::default(), home_slots: vec![], home_order: vec![], stack: vec![], keys: vec![],
-                search_epoch: 0, home_epoch: 0, detail_epoch: 0, open: None, trail: vec![], keep_speed: false, sources: SourceState::default(), playing: None,
+                search_epoch: 0, home_epoch: 0, detail_epoch: 0, open: None, trail: vec![], keep_speed: false, resume_at: None, batch: None, update_file: None, sources: SourceState::default(), playing: None,
                 learned: store.setting(1, "learned-spanish")?.unwrap_or_default(), marked: store.setting(1, "marked-spanish")?.unwrap_or_default(),
                 kids: false, locked: profiles.len() > 1 || profiles.iter().any(|p| p.locked), ask: None, confirm: None, choosing: None, held: None, giving: None, trakt_code: None, trakt_busy: false, update: None, voice_progress: None,
             }),
-            store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fitting: Timer::default(), eye: Default::default(), views: Default::default(), fullscreen: Cell::new(false), before_float: Cell::default(), offline: Default::default(), tv: Default::default(), video_ready: Cell::new(false), waiting: RefCell::default(),
+            store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fitting: Timer::default(), eye: Default::default(), views: Default::default(), fullscreen: Cell::new(false), before_float: Cell::default(), offline: Default::default(), cloud: Default::default(), thumbs: Default::default(), tv: Default::default(), video_ready: Cell::new(false), waiting: RefCell::default(),
         });
         APP.set(Some(app.clone()));
         {
@@ -156,6 +162,10 @@ impl App {
         if !app.st.borrow().locked { app.sync_trakt(true) }
         app.check_update(false);
         app.next_download();
+        app.start_cloud();
+        app.clean_downloads();
+        #[cfg(target_os = "android")]
+        crate::device::notices(crate::notices::enabled(&app.store), false);
         let (s, d) = (app.store.clone(), dir.join("images"));
         app.runtime.spawn_blocking(move || { let _ = s.prune_cache(30); Images::prune(&d) });
         Ok(app)
@@ -210,6 +220,8 @@ impl App {
         on!(Services.on_toggle(id) |a, id| a.toggle_service(id));
         on!(Services.on_shift(id, by) |a, id, by| a.move_service(id, by));
         on!(Services.on_done() |a| a.ui.global::<Services>().set_open(false));
+        on!(Account.on_show() |a| a.show_account());
+        on!(Account.on_submit(s, x, y) |a, s, x, y| a.submit_account(s, &x, &y));
         on!(Pin.on_done(t) |a, t| a.answer_pin(&t));
         on!(Details.on_play() |a| { let auto = a.st.borrow().settings.auto_source; a.play_default(auto) });
         on!(Details.on_action(id) |a, id| a.detail_action(&id));
@@ -239,6 +251,9 @@ impl App {
         on!(Playback.on_next() |a| a.play_next());
         on!(Playback.on_stay() |a| a.stay());
         on!(Playback.on_skip_now() |a| a.skip_segment());
+        on!(Playback.on_preview(s) |a, s| a.preview(s));
+        on!(Playback.on_find_sources() |a| a.other_sources());
+        on!(Playback.on_pick_source(id) |a, id| a.switch_source(&id));
         on!(Playback.on_tweak(id) |a, id| a.tweak(&id));
         on!(Config.on_add_addon(url) |a, url| a.add_addon(&url));
         on!(Config.on_toggle_addon(i) |a, i| a.toggle_addon(i as usize));
@@ -280,7 +295,7 @@ impl App {
     }
     pub fn touch(&self) -> bool { self.ui.global::<Ui>().get_touch() }
     /// Abre una sección desde "Más": Atrás vuelve allí.
-    fn enter_section(self: &Rc<Self>, page: Page) {
+    pub fn enter_section(self: &Rc<Self>, page: Page) {
         self.go(page);
         if self.page() == page { self.st.borrow_mut().stack.push(Page::More) }
     }
@@ -479,21 +494,16 @@ impl App {
         });
     }
     fn fill_news(&self, slot: usize, profile: i64, followed: &[LibraryItem], aired: &[Aired], title: &str) {
-        let since = time::now() - 21 * 86_400;
-        let mut seen = std::collections::HashSet::new();
-        // Llegan del más reciente al más antiguo: basta el último de cada serie.
-        let new: Vec<&Aired> = aired.iter().filter(|e| e.at > since && seen.insert(e.series.clone()) && !self.store.progress(profile, &e.video()).ok().flatten().is_some_and(|p| p.watched)).collect();
+        let new = news::recent(&self.store, profile, aired);
         let cards: Vec<Card> = new.iter().filter_map(|e| {
             // El título guardado está en el idioma del usuario.
             let own = followed.iter().find(|i| i.id == e.series)?;
             Some(Card { id: e.series.clone(), kind: "series".into(), name: own.name.clone(), label: Some(format!("{}×{:02} · {}", e.season, e.episode, own.name)), poster: own.poster.clone().or(e.poster.clone()), ..Default::default() })
         }).collect();
-        let told: Vec<String> = self.store.setting(profile, "told-episodes").ok().flatten().unwrap_or_default();
-        let fresh: Vec<&&Aired> = new.iter().filter(|e| !told.contains(&e.video())).collect();
-        if !fresh.is_empty() && !self.st.borrow().locked {
+        if !self.st.borrow().locked {
+            let fresh = news::untold(&self.store, profile, &new);
             let names: Vec<&str> = cards.iter().filter(|c| fresh.iter().any(|e| e.series == c.id)).map(|c| c.name.as_str()).collect();
-            self.say(format!("{}: {}", title, names.join(", ")).into());
-            let _ = self.store.set_setting(profile, "told-episodes", &new.iter().map(|e| e.video()).collect::<Vec<_>>());
+            if !names.is_empty() { self.say(format!("{}: {}", title, names.join(", ")).into()) }
         }
         if let Some(s) = self.st.borrow_mut().home_slots.get_mut(slot) { *s = Some(Row::new(title, cards)) }
     }
@@ -869,7 +879,7 @@ impl App {
     }
 
     // ---- Addons y plugins ----
-    fn show_addons(&self) {
+    pub fn show_addons(&self) {
         let st = self.st.borrow();
         let rows = st.addons.iter().map(|a| AddonRow { name: a.manifest.name.as_str().into(), detail: a.manifest.description.clone().unwrap_or_default().replace('\n', " ").into(), enabled: a.enabled, plugin: false })
             .chain(st.plugins.iter().map(|p| AddonRow { name: p.manifest.name.as_str().into(), detail: p.manifest.scrapers.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ").into(), enabled: p.enabled, plugin: true }));
@@ -957,6 +967,12 @@ impl App {
 
     // ---- Ajustes ----
     pub fn save_settings(&self) { let st = self.st.borrow(); let _ = self.store.set_setting(st.profile, "settings", &st.settings); }
+    /// Ajustes cambiados desde otro aparato.
+    pub fn reload_settings(&self) {
+        let profile = self.st.borrow().profile;
+        self.st.borrow_mut().settings = self.store.setting(profile, "settings").ok().flatten().unwrap_or_default();
+        self.apply_settings();
+    }
     fn apply_settings(&self) {
         let s = self.st.borrow().settings.clone();
         // El texto original está en español de España: no necesita traducción.
@@ -985,6 +1001,7 @@ impl App {
         match settings::COLORS.iter().position(|x| *x == c) { Some(1) => t.get_yellow(), Some(2) => t.get_blue(), Some(3) => t.get_grey(), _ => t.get_white() }
     }
     pub fn show_settings(&self) {
+        self.show_user();
         let t = self.ui.global::<Str>();
         let s = self.st.borrow().settings.clone();
         let yes = |b: bool| if b { t.get_yes() } else { t.get_no() };
@@ -993,7 +1010,7 @@ impl App {
         let mut rows = Vec::new();
         let mut add = |k: Key, label: SharedString, help: SharedString, value: SharedString, kind: i32| {
             // Dependen de programas o ventanas que en Android no existen.
-            if cfg!(target_os = "android") && matches!(k, Key::Folder | Key::Update | Key::Voice | Key::External | Key::Backup | Key::Restore) { return }
+            if cfg!(target_os = "android") && matches!(k, Key::Folder | Key::Voice | Key::External | Key::Backup | Key::Restore) { return }
             keys.push(k);
             rows.push(SettingRow { label, help, value, kind, secret: matches!(k, Key::Debrid(_) | Key::Tmdb | Key::TraktSecret) });
         };
@@ -1007,8 +1024,20 @@ impl App {
         add(Key::Platforms, t.get_set_platforms(), t.get_set_platforms_help(), yes(s.platforms), 0);
         add(Key::Services, t.get_set_services(), no(), s.services.len().to_string().into(), 3);
         add(Key::Update, t.get_set_update(), no(), newer.map_or(env!("CARGO_PKG_VERSION").into(), |v| format!("{} → {v}", env!("CARGO_PKG_VERSION")).into()), 3);
+        add(Key::Notices, t.get_set_notices(), t.get_set_notices_help(), yes(crate::notices::enabled(&self.store)), 0);
         add(Key::Folder, t.get_set_folder(), self.download_folder().into(), no(), 3);
+        if cfg!(target_os = "android") { add(Key::Wifi, t.get_set_wifi(), no(), yes(self.device_flag(crate::offline::WIFI)), 0) }
+        add(Key::Clean, t.get_set_clean(), t.get_set_clean_help(), yes(self.device_flag(crate::offline::CLEAN)), 0);
         if settings::DONATE.is_some() { add(Key::Donate, t.get_donate(), t.get_donate_help(), no(), 3) }
+        if crate::cloud::server().is_some() {
+            add(Key::Group, t.get_group_account(), no(), no(), 2);
+            if self.has_account() {
+                add(Key::Account, t.get_set_sync(), self.store.account().email.into(), self.account_status(), 3);
+                add(Key::Password, t.get_set_password(), no(), no(), 3);
+                add(Key::Logout, t.get_set_logout(), t.get_set_logout_help(), ask(Key::Logout, no()), 3);
+                add(Key::Delete, t.get_set_delete(), t.get_set_delete_help(), no(), 3);
+            } else { add(Key::Account, t.get_set_account(), t.get_set_account_help(), no(), 3) }
+        }
         add(Key::Group, t.get_group_sources(), no(), no(), 2);
         add(Key::AutoSource, t.get_set_auto(), t.get_set_auto_help(), yes(s.auto_source), 0);
         add(Key::Audio, t.get_set_audio(), no(), lang(s.audio, t.get_any()), 0);
@@ -1143,7 +1172,7 @@ impl App {
     }
     fn change_setting(self: &Rc<Self>, i: usize, by: i32) {
         let Some(key) = self.st.borrow().keys.get(i).copied() else { return };
-        if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Give | Key::Trakt) { self.action(key); return }
+        if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Give | Key::Trakt | Key::Account | Key::Password | Key::Logout | Key::Delete | Key::Wifi | Key::Clean | Key::Notices) { self.action(key); return }
         self.st.borrow_mut().confirm = None;
         if !turn(key, &mut self.st.borrow_mut().settings, by) { return }
         self.save_settings();
@@ -1157,11 +1186,11 @@ impl App {
             Key::Take => if !text.is_empty() { self.take_copy(text) },
             Key::External => { self.st.borrow_mut().settings.external_player = text.trim_matches('"').into(); self.save_settings(); self.show_settings() }
             Key::TraktId | Key::TraktSecret => {
-                if settings::set_secret(if key == Key::TraktId { "trakt-id" } else { "trakt-secret" }, &text).is_err() { self.say(self.ui.global::<Str>().get_key_unsaved()) }
+                if !self.save_secret(if key == Key::TraktId { "trakt-id" } else { "trakt-secret" }, &text) { self.say(self.ui.global::<Str>().get_key_unsaved()) }
                 self.show_settings();
             }
             Key::Debrid(_) | Key::Tmdb if text.is_empty() => {
-                let _ = settings::set_secret(if let Key::Debrid(d) = key { settings::secret_name(d) } else { "tmdb" }, "");
+                self.save_secret(if let Key::Debrid(d) = key { settings::secret_name(d) } else { "tmdb" }, "");
                 self.show_settings();
             }
             Key::Debrid(_) | Key::Tmdb => {
@@ -1174,7 +1203,7 @@ impl App {
                 } }, move |a, r| {
                     let s = a.ui.global::<Str>();
                     a.say(match r {
-                        Ok(()) => if settings::set_secret(if let Key::Debrid(d) = key { settings::secret_name(d) } else { "tmdb" }, &text).is_ok() { s.get_key_ok() } else { s.get_key_unsaved() },
+                        Ok(()) => if a.save_secret(if let Key::Debrid(d) = key { settings::secret_name(d) } else { "tmdb" }, &text) { s.get_key_ok() } else { s.get_key_unsaved() },
                         Err(Error::Unauthorized) => s.get_key_bad(),
                         Err(e) => e.to_string().into(),
                     });

@@ -5,9 +5,9 @@ import { PlayerPage } from "player.slint";
 import { TouchShell, MenuPanel } from "touch.slint";
 import { TouchPlayer } from "touchplayer.slint";
 import { ListsPanel } from "lists.slint";
-import { OptionsPanel, ServicesPanel, PinPanel, CastPanel } from "panels.slint";
-import { Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Str, Downloads, Cast, CardMenu } from "backend.slint";
-export { Theme, Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Str, Downloads, Cast, CardMenu }
+import { OptionsPanel, ServicesPanel, PinPanel, CastPanel, AccountPanel, CardPanel } from "panels.slint";
+import { Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Account, Str, Downloads, Cast, CardMenu } from "backend.slint";
+export { Theme, Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Account, Str, Downloads, Cast, CardMenu }
 
 component NavBar inherits Rectangle {
     property <bool> open: Ui.nav;
@@ -99,10 +99,12 @@ export component AppWindow inherits Window {
         if Ui.touch && Ui.page == Page.player: TouchPlayer { top: root.safe-area-insets.top; bottom: root.safe-area-insets.bottom; left: root.safe-area-insets.left; right: root.safe-area-insets.right; }
         // Los paneles se quedan por encima del teclado del móvil.
         if Lists.open: ListsPanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
-        if CardMenu.open: MenuPanel { bottom: root.safe-area-insets.bottom; }
+        if CardMenu.open && !Ui.touch: CardPanel { }
+        if CardMenu.open && Ui.touch: MenuPanel { bottom: root.safe-area-insets.bottom; }
         if Browse.open: OptionsPanel { }
         if Services.open: ServicesPanel { }
         if Pin.open: PinPanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
+        if Account.open: AccountPanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
         if Cast.open: CastPanel { }
     }
     Rectangle {

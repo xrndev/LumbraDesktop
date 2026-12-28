@@ -205,6 +205,37 @@ impl Player {
     }
 }
 
+impl Player {
+    /// Dibujante sin tarjeta gráfica, para sacar imágenes sueltas.
+    pub fn software(&self) -> Result<Software> {
+        let mut params = [ffi::RenderParam { kind: ffi::RENDER_API_TYPE, data: c"sw".as_ptr().cast_mut().cast() }, ffi::RenderParam { kind: 0, data: ptr::null_mut() }];
+        let mut ctx = ptr::null_mut();
+        // SAFETY: los parámetros viven durante la llamada.
+        self.core.check(unsafe { (self.core.api.render_create)(&mut ctx, self.core.handle, params.as_mut_ptr()) })?;
+        Ok(Software { core: self.core.clone(), ctx })
+    }
+}
+pub struct Software { core: Arc<Core>, ctx: ffi::RenderCtx }
+impl Software {
+    pub fn has_new_frame(&self) -> bool { unsafe { (self.core.api.render_update)(self.ctx) & 1 != 0 } }
+    /// `out`: cuatro bytes por punto, rojo, verde, azul y uno sin usar.
+    pub fn draw(&self, width: u32, height: u32, out: &mut [u8]) -> Result<()> {
+        assert!(out.len() >= width as usize * height as usize * 4);
+        let mut size = [width as c_int, height as c_int];
+        let mut stride = width as usize * 4;
+        let mut params = [
+            ffi::RenderParam { kind: ffi::RENDER_SW_SIZE, data: (&raw mut size).cast() },
+            ffi::RenderParam { kind: ffi::RENDER_SW_FORMAT, data: c"rgb0".as_ptr().cast_mut().cast() },
+            ffi::RenderParam { kind: ffi::RENDER_SW_STRIDE, data: (&raw mut stride).cast() },
+            ffi::RenderParam { kind: ffi::RENDER_SW_POINTER, data: out.as_mut_ptr().cast() },
+            ffi::RenderParam { kind: 0, data: ptr::null_mut() },
+        ];
+        // SAFETY: `out` tiene sitio para `height` filas de `stride` bytes, comprobado arriba.
+        self.core.check(unsafe { (self.core.api.render)(self.ctx, params.as_mut_ptr()) })
+    }
+}
+impl Drop for Software { fn drop(&mut self) { unsafe { (self.core.api.render_free)(self.ctx) } } }
+
 impl Drop for Player {
     fn drop(&mut self) {
         self.core.quit.store(true, Ordering::Release);

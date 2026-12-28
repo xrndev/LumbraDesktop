@@ -35,6 +35,10 @@ Las consultas a los addons, servicios y catálogos que uses. Para saltar cabecer
 
 Al enviar un vídeo a la tele, Lumbra lo sirve en tu red local en una dirección aleatoria y solo mientras se ve. Windows puede pedir permiso la primera vez.
 
+La cuenta es opcional. Si la usas, el servidor guarda tu correo, perfiles, biblioteca, historial y ajustes. Los addons y las claves se cifran en tu aparato y el servidor no puede leerlos. La contraseña no se envía.
+
+Con los avisos de episodios nuevos activados, Lumbra consulta Cinemeta cada seis horas aunque esté cerrada.
+
 ## Licencia
 
 GPL-3.0 o posterior. Consulta [TERCEROS.md](TERCEROS.md).

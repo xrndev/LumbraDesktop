@@ -36,6 +36,8 @@ pub struct Playing {
     /// Inicio de los tramos ya saltados solos: si se vuelve atrás, no se insiste.
     jumped: Vec<f64>,
     listening: bool,
+    /// Lo último que se dijo a los controles de fuera: cuándo, segundo y si estaba en pausa.
+    told: Option<(Instant, f64, bool)>,
 }
 /// Segundos que dura el aviso del siguiente episodio.
 const COUNTDOWN: f64 = 10.0;
@@ -55,6 +57,8 @@ struct Choice {
     #[serde(default)] subtitles: Option<Vec<Lang>>,
 }
 impl Playing {
+    pub fn source_key(&self) -> Option<String> { self.source.as_ref().map(|s| s.0.clone()) }
+    pub fn position(&self) -> f64 { self.position }
     /// Dirección, cabeceras, título, nombre del archivo y segundo.
     pub fn for_tv(&self) -> (String, Vec<(String, String)>, String, String, f64) {
         let name = self.source.as_ref().map(|s| s.0.split('|').next().unwrap_or("").to_string()).filter(|n| n.contains('.')).unwrap_or_else(|| self.url.clone());
@@ -119,6 +123,33 @@ impl App {
         *self.waiting.borrow_mut() = Some(url);
     }
 
+    // ---- Controles de fuera: auriculares, avisos y ventana flotante del móvil ----
+    /// `force`: ha cambiado algo; si no, solo se avisa cuando el reloj de fuera ya no coincide.
+    fn tell(&self, force: bool) {
+        if !crate::device::touch() || self.casting() { return }
+        let g = self.ui.global::<Playback>();
+        let st = &mut *self.st.borrow_mut();
+        let Some(p) = &mut st.playing else { return };
+        let paused = g.get_paused();
+        let speed = self.player.get("speed").and_then(|s| s.parse().ok()).unwrap_or(1.0);
+        let off = p.told.is_none_or(|(at, pos, was)| (pos + if was { 0.0 } else { at.elapsed().as_secs_f64() * speed } - p.position).abs() > 2.0);
+        if !force && !off { return }
+        p.told = Some((Instant::now(), p.position, paused));
+        crate::device::playing(Some(crate::device::Now { title: p.wanted.title.clone(), paused, position: p.position, duration: p.duration, speed, next: p.wanted.next().is_some() }));
+    }
+    pub fn obey(self: &Rc<Self>, o: crate::device::Order) {
+        use crate::device::Order::*;
+        if self.page() != Page::Player { return }
+        let g = self.ui.global::<Playback>();
+        match o {
+            Play | Pause => if g.get_paused() == (o == Play) { if self.casting() { self.tv_toggle() } else { let _ = self.player.set("pause", if o == Play { "no" } else { "yes" }); } },
+            Next => if g.get_has_next() { self.play_next() },
+            Forward => g.invoke_seek_by(10.0),
+            Back => g.invoke_seek_by(-10.0),
+            Seek(s) => g.invoke_seek_to(s as f32),
+        }
+    }
+
     // ---- Ventana flotante ----
     /// En el móvil la pone Android: `now`, ya; si no, queda preparada para cuando se salga con el vídeo en marcha.
     pub fn float_window(&self, now: bool) {
@@ -181,12 +212,15 @@ impl App {
         g.set_skip("".into());
         g.set_next_in(-1);
         g.set_next_title(wanted.next().map(|i| &wanted.meta.videos[i]).map(|v| format!("{}×{:02}  {}", v.season.unwrap_or(1), v.episode.unwrap_or(1), v.title.as_deref().unwrap_or(""))).unwrap_or_default().into());
+        g.set_can_switch(!wanted.meta.id.is_empty());
+        g.set_sources(model(vec![]));
         g.set_audio(model(vec![]));
         g.set_subtitles(model(vec![]));
         self.ui.global::<Ui>().set_toast("".into());
 
         let profile = self.st.borrow().profile;
-        let resume = self.store.progress(profile, wanted.video()).ok().flatten().filter(|p| !p.watched && p.position > 30.0).map(|p| p.position);
+        let kept = self.st.borrow_mut().resume_at.take().filter(|p| *p > 5.0).map(|p| p + 2.0);
+        let resume = kept.or_else(|| self.store.progress(profile, wanted.video()).ok().flatten().filter(|p| !p.watched && p.position > 30.0).map(|p| p.position));
         let p = &self.player;
         let _ = p.command(&["change-list", "http-header-fields", "clr", ""]);
         let headers: Vec<String> = found.iter().flat_map(|f| &f.stream.behavior_hints.proxy_headers.request)
@@ -202,7 +236,7 @@ impl App {
         self.st.borrow_mut().playing = Some(Playing {
             source: found.as_ref().map(|f| (file_key(f), f.release.languages.audio.clone())), spanish: None,
             wanted, group: found.and_then(|f| f.stream.behavior_hints.binge_group), position: 0.0, duration: 0.0, saved: Instant::now(), external: vec![], chosen: false, audio_ok: false,
-            url: url.into(), headers, segments: vec![], next_at: None, stay: false, finished: false, jumped: vec![], listening: false,
+            url: url.into(), headers, segments: vec![], next_at: None, stay: false, finished: false, jumped: vec![], listening: false, told: None,
         });
         self.add_subtitles(own);
         *self.waiting.borrow_mut() = Some(url.into());
@@ -245,7 +279,7 @@ impl App {
     pub fn on_player(self: &Rc<Self>, event: Event) {
         let g = self.ui.global::<Playback>();
         match event {
-            Event::FileLoaded => { g.set_buffering(false); self.float_window(false); self.learn_spanish(); self.choose_tracks(); self.show_tweaks(); self.find_segments() }
+            Event::FileLoaded => { g.set_buffering(false); self.float_window(false); self.learn_spanish(); self.choose_tracks(); self.show_tweaks(); self.find_segments(); self.tell(true) }
             Event::TracksChanged => self.show_tracks(),
             Event::Position(t) => {
                 g.set_position(t as f32);
@@ -253,6 +287,7 @@ impl App {
                 if g.get_position_text() != text.as_str() { g.set_position_text(text.into()) }
                 let due = { let mut st = self.st.borrow_mut(); let Some(p) = &mut st.playing else { return }; p.position = t; p.saved.elapsed().as_secs() >= 10 };
                 if due { self.save_position() }
+                self.tell(false);
                 self.tick(t);
             }
             Event::Duration(d) => {
@@ -260,7 +295,7 @@ impl App {
                 g.set_duration_text(clock(d).into());
                 if let Some(p) = &mut self.st.borrow_mut().playing { p.duration = d }
             }
-            Event::Paused(p) => { g.set_paused(p); crate::device::set(!p && self.page() == Page::Player); self.float_window(false); if p { self.save_position() } }
+            Event::Paused(p) => { g.set_paused(p); crate::device::set(!p && self.page() == Page::Player); self.float_window(false); self.tell(true); if p { self.save_position() } }
             Event::Buffering(b) => g.set_buffering(b),
             Event::EndFile { finished, error } => {
                 if self.page() != Page::Player || !(finished || error.is_some()) { return }
@@ -477,12 +512,15 @@ impl App {
         crate::device::set(false);
         crate::device::screen(crate::device::Screen::Free);
         crate::device::float(false, false, (16, 9));
+        crate::device::playing(None);
+        self.stop_thumbs();
         self.fitting.stop();
         self.save_position();
         self.leave_tv(false);
         if self.ui.global::<Ui>().get_floating() { self.float() }
         self.st.borrow_mut().playing = None;
         let _ = self.player.stop();
+        self.clean_downloads();
         self.save_settings();
         self.sync_trakt(false);
     }

@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Chip, Field, Button, Spinner } from "widgets.slint";
-import { Browse, Services, Pin, Config, Cast, Ui } from "backend.slint";
+import { Browse, Services, Pin, Account, Config, Cast, Ui, CardMenu } from "backend.slint";
 
 // Fondo oscuro con una tarjeta centrada. Pulsar fuera cierra.
 component Sheet inherits Rectangle {
@@ -126,5 +126,98 @@ export component CastPanel inherits Sheet {
             Text { x: 54px; width: parent.width - 70px; text: d; color: Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
             dt := TouchArea { mouse-cursor: pointer; clicked => { Cast.pick(i); } }
         }
+    }
+}
+
+// Entrar, crear la cuenta y lo demás. Con teclado o mando: arriba y abajo recorren campos y botones.
+export component AccountPanel inherits Sheet {
+    property <int> step: Account.step;
+    property <bool> two: root.step == 0 || root.step == 1 || root.step == 4 || root.step == 5;
+    // Foco: 0 y 1 campos, 2 botón, 3 y 4 enlaces.
+    property <int> at;
+    property <string> left: root.step == 0 ? @tr("Crear cuenta") : root.step == 1 || root.step == 3 ? @tr("Ya tengo cuenta") : root.step == 2 || root.step == 4 ? @tr("Pedir otro código") : "";
+    property <string> right: root.step == 0 ? @tr("He olvidado la contraseña") : "";
+    title: root.step == 0 ? @tr("Entrar en tu cuenta") : root.step == 1 ? @tr("Crear cuenta") : root.step == 2 ? @tr("Mira tu correo") : root.step == 3 || root.step == 4 ? @tr("Recuperar la contraseña") : root.step == 5 ? @tr("Cambiar la contraseña") : @tr("Borrar la cuenta");
+    card-w: 500px; card-h: 372px; takes-keys: false;
+    close => { Account.open = false; }
+    function go(to: int) {
+        root.at = max(0, min(root.right != "" ? 4 : root.left != "" ? 3 : 2, to));
+        if (root.at == 0) { a.take(); } else if (root.at == 1) { b.take(); } else { nav.focus(); }
+    }
+    function send() { Account.submit(root.step, a.text, b.text); }
+    function link(to-left: bool) { Account.error = ""; Account.step = !to-left ? 3 : root.step == 0 || root.step == 2 ? 1 : root.step == 4 ? 3 : 0; }
+    changed step => { if (root.step == 2 || root.step >= 4) { a.text = ""; } b.text = root.step == 0 ? b.text : ""; go(0); }
+    init => { if (root.step < 2 || root.step == 3) { a.text = Account.email; } go(0); }
+    nav := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape || e.text == Key.Back || e.text == Key.Backspace) { root.close(); }
+            else if (e.text == Key.UpArrow) { go(root.at == 2 && !root.two ? 0 : root.at >= 3 ? 2 : root.at - 1); }
+            else if (e.text == Key.DownArrow) { go(root.at == 2 ? 3 : root.at); }
+            else if (e.text == Key.LeftArrow || e.text == Key.RightArrow) { if (root.at >= 3) { go(e.text == Key.LeftArrow ? 3 : 4); } }
+            else if (e.text == Key.Return) { if (root.at == 2) { send(); } else { link(root.at == 3); } }
+            accept
+        }
+    }
+    sheet := Flickable {
+        y: 62px; width: root.in-w; height: root.in-h - 62px; content-height: 300px;
+        Text {
+            x: 28px; y: 0px; width: root.in-w - 56px; height: 54px; vertical-alignment: center; wrap: word-wrap; overflow: elide; font-size: 14px;
+            color: Account.error != "" ? Theme.ember : Theme.muted;
+            text: Account.error != "" ? Account.error
+                : root.step == 0 ? @tr("Lo tuyo, igual en el ordenador y en el móvil.")
+                : root.step == 1 ? @tr("Tu contraseña no sale de este aparato. Si la olvidas, tendrás que volver a poner los addons y las claves.")
+                : root.step == 2 ? @tr("Te hemos mandado un código de seis cifras. Puede estar en correo no deseado.")
+                : root.step == 3 ? @tr("Te mandaremos un código para poner una contraseña nueva.")
+                : root.step == 4 ? @tr("Escribe el código que te hemos mandado y una contraseña nueva.")
+                : root.step == 5 ? @tr("En los demás aparatos habrá que volver a entrar.")
+                : @tr("No se puede deshacer. Lo que hay en este aparato se queda.");
+        }
+        a := Field {
+            x: 24px; y: 62px; width: root.in-w - 48px; secret: root.step >= 5;
+            placeholder: root.step == 2 || root.step == 4 ? @tr("Código") : root.step == 5 ? @tr("Contraseña actual") : root.step == 6 ? @tr("Contraseña") : @tr("Correo");
+            accepted(t) => { if (root.two) { go(1); } else { send(); } }
+            leave(d) => { if (d) { go(root.two ? 1 : 2); } else { root.close(); } }
+        }
+        b := Field {
+            x: 24px; y: 120px; width: root.in-w - 48px; secret: true; visible: root.two;
+            placeholder: root.step == 0 || root.step == 1 ? @tr("Contraseña") : @tr("Contraseña nueva");
+            accepted(t) => { send(); }
+            leave(d) => { go(d ? 2 : 0); }
+        }
+        Button {
+            x: 24px; y: root.two ? 184px : 126px; width: root.in-w - 48px; primary: true; focused: root.at == 2;
+            text: Account.busy ? @tr("Un momento…") : root.step == 0 ? @tr("Entrar") : root.step == 1 ? @tr("Crear cuenta") : root.step == 3 ? @tr("Enviar código") : root.step == 6 ? @tr("Borrar para siempre") : @tr("Aceptar");
+            clicked => { send(); }
+        }
+        if root.left != "": Text {
+            x: 28px; y: root.two ? 246px : 188px; height: 36px; vertical-alignment: center; text: root.left; color: root.at == 3 ? Theme.text : Theme.gold; font-size: 14px; font-weight: 700;
+            accessible-role: button; accessible-label: self.text; accessible-action-default => { link(true); }
+            TouchArea { mouse-cursor: pointer; clicked => { link(true); } }
+        }
+        if root.right != "": Text {
+            x: root.in-w - self.width - 28px; y: 246px; height: 36px; vertical-alignment: center; text: root.right; color: root.at == 4 ? Theme.text : Theme.gold; font-size: 14px; font-weight: 700;
+            accessible-role: button; accessible-label: self.text; accessible-action-default => { link(false); }
+            TouchArea { mouse-cursor: pointer; clicked => { link(false); } }
+        }
+    }
+}
+
+// Opciones de una carátula, con el botón derecho o la tecla M.
+export component CardPanel inherits Sheet {
+    property <int> pick;
+    title: CardMenu.title;
+    card-w: 420px; card-h: 88px + CardMenu.actions.length * 50px;
+    close => { CardMenu.open = false; }
+    key(t) => {
+        if (t == Key.UpArrow) { root.pick = max(0, root.pick - 1); }
+        if (t == Key.DownArrow) { root.pick = min(CardMenu.actions.length - 1, root.pick + 1); }
+        if (t == Key.Return) { CardMenu.pick(CardMenu.actions[root.pick].id); }
+    }
+    for a[i] in CardMenu.actions: Rectangle {
+        x: 14px; y: 70px + i * 50px; width: root.in-w - 28px; height: 50px; border-radius: 12px; background: root.pick == i ? Theme.raised : at.has-hover ? #252129 : transparent;
+        accessible-role: button; accessible-label: a.name; accessible-action-default => { CardMenu.pick(a.id); }
+        Icon { x: 16px; width: 18px; path: a.id == "open" ? Icons.play : a.id == "seen" ? Icons.check : a.active ? Icons.close : Icons.plus; tint: Theme.gold; }
+        Text { x: 50px; width: parent.width - 64px; text: a.name; color: Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
+        at := TouchArea { mouse-cursor: pointer; clicked => { CardMenu.pick(a.id); } }
     }
 }

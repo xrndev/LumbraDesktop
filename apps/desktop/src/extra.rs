@@ -83,6 +83,7 @@ impl App {
         if !o.meta.trailers.is_empty() && !st.kids { v.push(row("trailer", t.get_trailer(), false)) }
         if !o.similar.is_empty() { v.push(row("similar", t.get_similar(), false)) }
         v.push(row("download", t.get_download_action(), false));
+        if o.shown.len() > 1 { v.push(row("season", t.get_download_season(), false)) }
         let (items, seen) = self.markable(o, st.profile);
         if !items.is_empty() { v.push(row("watched", match (o.shown.is_empty(), seen) { (true, false) => t.get_mark_watched(), (true, true) => t.get_is_watched(), (_, false) => t.get_mark_season(), (_, true) => t.get_season_watched() }, seen)) }
         self.ui.global::<Details>().set_actions(model(v));
@@ -116,6 +117,11 @@ impl App {
         match id {
             "watched" => self.mark(None),
             "download" => self.download_default(),
+            "season" => {
+                let today = time::iso(time::now());
+                let all = self.st.borrow().open.as_ref().map(|o| o.shown.iter().copied().filter(|i| aired(o.meta.videos[*i].released.as_deref(), &today[..10])).collect()).unwrap_or_default();
+                self.download_season(all);
+            }
             "trailer" => {
                 let video = self.st.borrow().open.as_ref().and_then(|o| o.meta.trailers.first().cloned());
                 if let Some(v) = video && !open_page(&format!("https://www.youtube.com/watch?v={v}")) { self.say(self.ui.global::<Str>().get_play_error()) }

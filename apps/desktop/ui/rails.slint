@@ -5,7 +5,7 @@ import { Poster, Rail, Page, Catalog, Ui } from "backend.slint";
 component Card inherits Rectangle {
     in property <Poster> poster;
     in property <bool> focused;
-    callback activated;
+    callback activated; callback menu;
     width: Theme.card-w; height: Theme.card-h;
     accessible-role: button;
     accessible-label: poster.title + " " + poster.year;
@@ -26,7 +26,7 @@ component Card inherits Rectangle {
             Rectangle { x: 0; width: parent.width * poster.progress; background: Theme.accent; }
         }
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.activated(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.activated(); } pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) { root.menu(); } } }
 }
 
 // Flecha en el borde de una fila, solo para ratón.
@@ -89,6 +89,7 @@ export component Rails inherits Rectangle {
         if (text == Key.DownArrow) { move(1); return true; }
         if (text == Key.UpArrow) { if (root.sel-row == 0) { root.leave-up(); } else { move(-1); } return true; }
         if (text == Key.Return) { Catalog.open(root.page, root.sel-row, root.sel-col); return true; }
+        if (text == "m" || text == Key.Menu) { Catalog.hold(root.page, root.sel-row, root.sel-col); return true; }
         return false;
     }
     public function move(by: int) {
@@ -169,6 +170,7 @@ export component Rails inherits Rectangle {
                             y: 0; poster: poster;
                             focused: root.active && r == root.sel-row && c == root.sel-col;
                             activated => { root.sel-row = r; root.sel-col = c; Catalog.open(root.page, r, c); }
+                            menu => { root.sel-row = r; root.sel-col = c; Catalog.hold(root.page, r, c); }
                         }
                         Text { y: Theme.card-h + 9px; x: 2px; width: parent.width - 4px; text: poster.label; font-size: 13px; font-weight: 600; overflow: elide;
                             color: r == root.sel-row && c == root.sel-col && root.active ? Theme.text : Theme.muted; }

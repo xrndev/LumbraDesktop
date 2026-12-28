@@ -5,11 +5,11 @@ use serde_json::Value;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Release { pub version: String, pub url: String, pub sha256: String }
 
-/// `repo` es "dueño/nombre". Nada si ya se tiene la última o le falta el instalador con su huella.
-pub async fn check(client: &reqwest::Client, repo: &str, current: &str) -> Result<Option<Release>> {
-    check_at(client, "https://api.github.com", repo, current).await
+/// `repo` es "dueño/nombre" y `package` el final del nombre del fichero que vale para este aparato. Nada si ya se tiene la última o le falta el instalador con su huella.
+pub async fn check(client: &reqwest::Client, repo: &str, current: &str, package: &str) -> Result<Option<Release>> {
+    check_at(client, "https://api.github.com", repo, current, package).await
 }
-async fn check_at(client: &reqwest::Client, base: &str, repo: &str, current: &str) -> Result<Option<Release>> {
+async fn check_at(client: &reqwest::Client, base: &str, repo: &str, current: &str, package: &str) -> Result<Option<Release>> {
     let r = client.get(format!("{base}/repos/{repo}/releases/latest")).header("accept", "application/vnd.github+json").send().await?;
     // Sin versiones publicadas.
     if r.status().as_u16() == 404 { return Ok(None) }
@@ -19,7 +19,7 @@ async fn check_at(client: &reqwest::Client, base: &str, repo: &str, current: &st
     if numbers(&version) <= numbers(current) { return Ok(None) }
     let origin = format!("https://github.com/{repo}/releases/download/");
     Ok(v["assets"].as_array().into_iter().flatten().find_map(|a| {
-        let url = a["browser_download_url"].as_str().filter(|u| u.starts_with(&origin) && u.ends_with("-x64.exe"))?;
+        let url = a["browser_download_url"].as_str().filter(|u| u.starts_with(&origin) && u.ends_with(package))?;
         let sha256 = a["digest"].as_str()?.strip_prefix("sha256:")?;
         Some(Release { version: version.clone(), url: url.into(), sha256: sha256.into() })
     }))
@@ -38,10 +38,11 @@ mod tests {
         let good = body("https://github.com/a/b/releases/download/v0.10.0/Lumbra-0.10.0-x64.exe");
         let (base, _) = http::mock::serve(move |_, _| (200, good.clone())).await;
         let c = http::client().unwrap();
-        assert_eq!(check_at(&c, &base, "a/b", "0.9.9").await.unwrap().unwrap().version, "0.10.0");
-        assert_eq!(check_at(&c, &base, "a/b", "0.10.0").await.unwrap(), None);
+        assert_eq!(check_at(&c, &base, "a/b", "0.9.9", "-x64.exe").await.unwrap().unwrap().version, "0.10.0");
+        assert_eq!(check_at(&c, &base, "a/b", "0.9.9", "-arm64-v8a.apk").await.unwrap(), None);
+        assert_eq!(check_at(&c, &base, "a/b", "0.10.0", "-x64.exe").await.unwrap(), None);
         let bad = body("https://otro.example/Lumbra-0.10.0-x64.exe");
         let (base, _) = http::mock::serve(move |_, _| (200, bad.clone())).await;
-        assert_eq!(check_at(&c, &base, "a/b", "0.1.0").await.unwrap(), None);
+        assert_eq!(check_at(&c, &base, "a/b", "0.1.0", "-x64.exe").await.unwrap(), None);
     }
 }

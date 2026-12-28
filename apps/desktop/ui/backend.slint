@@ -133,6 +133,20 @@ export global Cast {
     callback leave();
 }
 
+// Panel de la cuenta. Pasos: 0 entrar, 1 crear, 2 código, 3 olvidada, 4 contraseña nueva con código, 5 cambiarla, 6 borrar la cuenta.
+export global Account {
+    in-out property <bool> open;
+    in-out property <int> step;
+    in-out property <string> error;
+    in property <bool> busy;
+    in property <string> email;
+    // Hay servidor de cuentas, y correo con el que se ha entrado.
+    in property <bool> available;
+    in property <string> user;
+    callback show();
+    callback submit(int, string, string);
+}
+
 export global Pin {
     in-out property <bool> open;
     in property <string> title;
@@ -216,6 +230,14 @@ export global Playback {
     in property <int> next-in: -1;
     in property <string> next-title;
     in property <[Track]> tweaks;
+    // Otras fuentes de lo mismo.
+    in property <[Track]> sources;
+    in property <bool> can-switch;
+    callback find-sources();
+    callback pick-source(string);
+    // Imagen del punto de la barra bajo el ratón, si es un vídeo descargado.
+    in property <image> thumb;
+    callback preview(float);
     callback skip-now();
     callback stay();
     callback tweak(string);
@@ -338,6 +360,41 @@ export global Str {
     out property <string> update-latest: @tr("Ya tienes la última versión");
     out property <string> downloading: @tr("Descargando…");
     out property <string> installed: @tr("Instalado");
+    out property <string> set-notices: @tr("Avisar de episodios nuevos");
+    out property <string> set-notices-help: @tr("De las series que sigues, también con Lumbra cerrada");
+    out property <string> notices-failed: @tr("No se han podido activar los avisos");
+    out property <string> set-wifi: @tr("Descargar solo con wifi");
+    out property <string> set-clean: @tr("Borrar las descargas ya vistas");
+    out property <string> set-clean-help: @tr("Al salir del reproductor se borra lo que hayas terminado de ver");
+    out property <string> wait-wifi: @tr("Esperando al wifi");
+    out property <string> download-season: @tr("Descargar temporada");
+    out property <string> season-busy: @tr("Ya se está preparando una temporada");
+    out property <string> season-start: @tr("Buscando fuentes. Episodios:");
+    out property <string> season-added: @tr("Episodios en descargas");
+    out property <string> season-missed: @tr("Sin fuente segura en tu idioma");
+    out property <string> group-account: @tr("Cuenta");
+    out property <string> set-account: @tr("Entrar o crear una cuenta");
+    out property <string> set-account-help: @tr("Biblioteca, historial, perfiles y addons iguales en todos tus aparatos");
+    out property <string> set-sync: @tr("Sincronizar ahora");
+    out property <string> set-password: @tr("Cambiar la contraseña");
+    out property <string> set-logout: @tr("Cerrar sesión");
+    out property <string> set-logout-help: @tr("Lo que hay en este aparato se queda");
+    out property <string> set-delete: @tr("Borrar la cuenta");
+    out property <string> set-delete-help: @tr("Borra del servidor la cuenta y todo lo sincronizado");
+    out property <string> syncing: @tr("Sincronizando…");
+    out property <string> synced-now: @tr("Al día");
+    out property <string> account-in: @tr("Has entrado en tu cuenta");
+    out property <string> account-lost: @tr("La sesión ha caducado. Vuelve a entrar en Ajustes.");
+    out property <string> account-changed: @tr("Contraseña cambiada. En los demás aparatos hay que volver a entrar.");
+    out property <string> account-deleted: @tr("Cuenta borrada");
+    out property <string> account-bad: @tr("El correo o la contraseña no son correctos");
+    out property <string> account-code: @tr("El código no es correcto o ha caducado");
+    out property <string> account-mail: @tr("Ese correo no es válido");
+    out property <string> account-wait: @tr("Demasiados intentos. Espera un rato.");
+    out property <string> account-full: @tr("La cuenta está llena");
+    out property <string> account-server: @tr("El servidor de cuentas no responde bien. Prueba más tarde.");
+    out property <string> account-offline: @tr("Sin conexión con el servidor de cuentas");
+    out property <string> account-short: @tr("La contraseña necesita al menos 10 caracteres");
     out property <string> group-backup: @tr("Copia de seguridad");
     out property <string> set-services: @tr("Elegir plataformas");
     out property <string> set-update: @tr("Buscar actualizaciones");

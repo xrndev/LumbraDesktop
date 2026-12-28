@@ -1,4 +1,5 @@
 //! Episodios recién estrenados de las series que sigue el usuario, con datos de Cinemeta.
+use crate::store::Store;
 use crate::{Error, Result, http, time};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -10,6 +11,36 @@ impl Aired { pub fn video(&self) -> String { format!("{}:{}:{}", self.series, se
 /// Últimos episodios emitidos de cada serie. `ids` son de IMDb; los demás se ignoran.
 pub async fn fetch(client: &reqwest::Client, ids: &[String]) -> Result<Vec<Aired>> {
     fetch_at(client, "https://v3-cinemeta.strem.io", ids, time::now()).await
+}
+/// Los de las últimas tres semanas que el perfil no ha visto, solo el último de cada serie.
+pub fn recent<'a>(store: &Store, profile: i64, aired: &'a [Aired]) -> Vec<&'a Aired> {
+    let since = time::now() - 21 * 86_400;
+    let mut seen = std::collections::HashSet::new();
+    // Llegan del más reciente al más antiguo.
+    aired.iter().filter(|e| e.at > since && seen.insert(e.series.clone()) && !store.progress(profile, &e.video()).ok().flatten().is_some_and(|p| p.watched)).collect()
+}
+/// De esos, los que aún no se habían avisado; quedan apuntados. Nada la primera vez, para no avisar de golpe de todo lo atrasado.
+pub fn untold<'a>(store: &Store, profile: i64, recent: &[&'a Aired]) -> Vec<&'a Aired> {
+    let told: Option<Vec<String>> = store.setting(profile, "told-episodes").ok().flatten();
+    let fresh: Vec<&Aired> = recent.iter().copied().filter(|e| told.as_ref().is_some_and(|t| !t.contains(&e.video()))).collect();
+    if told.is_none() || !fresh.is_empty() { let _ = store.set_setting(profile, "told-episodes", &recent.iter().map(|e| e.video()).collect::<Vec<_>>()); }
+    fresh
+}
+/// Título y detalle de los avisos de todos los perfiles. Los que tienen PIN se quedan fuera: el aviso lo vería cualquiera.
+pub async fn unseen(store: &Store, client: &reqwest::Client) -> Result<Vec<(String, String)>> {
+    let profiles = store.profiles()?;
+    let mut out = Vec::new();
+    for p in profiles.iter().filter(|p| !p.locked) {
+        let followed = store.followed(p.id)?;
+        if followed.is_empty() { continue }
+        let aired = fetch(client, &followed.iter().map(|i| i.id.clone()).collect::<Vec<_>>()).await?;
+        for e in untold(store, p.id, &recent(store, p.id, &aired)) {
+            let name = followed.iter().find(|i| i.id == e.series).map_or(e.name.clone(), |i| i.name.clone());
+            let who = if profiles.len() > 1 && !p.name.is_empty() { format!(" · {}", p.name) } else { String::new() };
+            out.push((name, format!("{}×{:02}{who}", e.season, e.episode)));
+        }
+    }
+    Ok(out)
 }
 async fn fetch_at(client: &reqwest::Client, base: &str, ids: &[String], now: i64) -> Result<Vec<Aired>> {
     let ids: Vec<&str> = ids.iter().map(String::as_str).filter(|i| i.starts_with("tt") && i[2..].bytes().all(|b| b.is_ascii_digit())).collect();
@@ -36,6 +67,16 @@ async fn fetch_at(client: &reqwest::Client, base: &str, ids: &[String], now: i64
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tells_once() {
+        let s = Store::in_memory().unwrap();
+        let a = |n| Aired { series: "tt1".into(), name: "X".into(), poster: None, season: 1, episode: n, at: time::now() - 100 + i64::from(n) };
+        let first = [a(2), a(1)];
+        assert!(untold(&s, 1, &recent(&s, 1, &first)).is_empty());
+        let then = [a(3), a(2), a(1)];
+        assert_eq!(untold(&s, 1, &recent(&s, 1, &then)).iter().map(|e| e.episode).collect::<Vec<_>>(), [3]);
+        assert!(untold(&s, 1, &recent(&s, 1, &then)).is_empty());
+    }
     #[tokio::test]
     async fn only_aired() {
         let (base, log) = http::mock::serve(|_, _| (200, r#"{"metasDetailed":[{"id":"tt1","name":"X","videos":[

@@ -2,7 +2,7 @@ import { Theme, Icons } from "theme.slint";
 import { Icon, RoundButton, Button, Spinner } from "widgets.slint";
 import { TouchChip } from "touch.slint";
 import { TrackList } from "player.slint";
-import { Ui, Playback, Cast } from "backend.slint";
+import { Ui, Playback, Cast, Sources } from "backend.slint";
 
 component Tool inherits Rectangle {
     in property <string> icon; in property <string> text;
@@ -128,10 +128,11 @@ export component TouchPlayer inherits Rectangle {
         }
         HorizontalLayout {
             x: root.left + 10px; y: parent.height - root.bottom - 64px; width: parent.width - root.left - root.right - 20px; height: 54px; spacing: 2px;
-            Tool { icon: Icons.tracks; text: @tr("Audio y texto"); clicked => { root.panel = true; } }
+            Tool { icon: Icons.tracks; text: @tr("Audio y texto"); clicked => { root.side = min(root.side, 2); root.panel = true; } }
+            if Playback.can-switch: Tool { icon: Icons.list; text: @tr("Fuente"); clicked => { Playback.find-sources(); root.side = 3; root.panel = true; } }
             if Playback.tv == "": Tool { icon: Icons.fullscreen; text: Playback.fit; clicked => { Playback.tweak("fit"); } }
             if Playback.tv == "": Tool { icon: Icons.turn; text: @tr("Girar"); clicked => { Ui.turn(!root.wide); } }
-            if Playback.tv == "" && (root.wide || !Playback.has-next): Tool { icon: Icons.float; text: @tr("Ventana"); clicked => { Ui.shrink(); } }
+            if Playback.tv == "" && root.wide: Tool { icon: Icons.float; text: @tr("Ventana"); clicked => { Ui.shrink(); } }
             if Playback.tv == "": Tool { icon: Icons.cast; text: @tr("Tele"); clicked => { Cast.find(); } }
             if Playback.has-next: Tool { icon: Icons.forward; text: @tr("Siguiente"); clicked => { Playback.next(); } }
         }
@@ -160,12 +161,15 @@ export component TouchPlayer inherits Rectangle {
             TouchChip { text: @tr("Audio"); active: root.side == 0; clicked => { root.side = 0; } }
             TouchChip { text: @tr("Subtítulos"); active: root.side == 1; clicked => { root.side = 1; } }
             TouchChip { text: @tr("Ajustes"); active: root.side == 2; clicked => { root.side = 2; } }
+            if Playback.can-switch: TouchChip { text: @tr("Fuente"); active: root.side == 3; clicked => { Playback.find-sources(); root.side = 3; } }
         }
-        RoundButton { x: parent.width - self.width - root.right - 10px; y: (root.wide ? root.top : 0px) + 14px; width: 40px; icon: Icons.close; label: @tr("Cerrar"); clicked => { root.panel = false; } }
+        // Fuera del panel: dentro taparía la última pestaña.
+        RoundButton { x: root.wide ? -52px : parent.width - self.width - 10px; y: root.wide ? root.top + 14px : -52px; width: 40px; background: #141216f5; icon: Icons.close; label: @tr("Cerrar"); clicked => { root.panel = false; } }
+        if root.side == 3 && Playback.sources.length == 0: Text { y: parent.height / 2; text: Sources.loading ? @tr("Buscando fuentes…") : @tr("No hay fuentes"); color: Theme.muted; font-size: 15px; }
         TrackList {
             x: 8px; y: (root.wide ? root.top : 0px) + 66px; width: parent.width - root.right - 16px; height: parent.height - self.y - root.bottom - 8px; pick: -1;
-            tracks: root.side == 0 ? Playback.audio : root.side == 1 ? Playback.subtitles : Playback.tweaks;
-            picked(id) => { if (root.side == 0) { Playback.pick-audio(id); } else if (root.side == 1) { Playback.pick-subtitle(id); } else { Playback.tweak(id); } }
+            tracks: root.side == 0 ? Playback.audio : root.side == 1 ? Playback.subtitles : root.side == 2 ? Playback.tweaks : Playback.sources;
+            picked(id) => { if (root.side == 0) { Playback.pick-audio(id); } else if (root.side == 1) { Playback.pick-subtitle(id); } else if (root.side == 2) { Playback.tweak(id); } else { root.panel = false; Playback.pick-source(id); } }
         }
     }
 }

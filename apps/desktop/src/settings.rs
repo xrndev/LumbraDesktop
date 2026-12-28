@@ -85,9 +85,9 @@ pub fn region(language: &str) -> (String, &'static str) {
     (country, match language { "pt" => "pt", "fr" => "fr", "it" => "it", "de" => "de", l if l.starts_with("es") => "es", _ => "en" })
 }
 
-/// Siguiente opción en una lista circular.
 /// Para `cycle`: la primera opción, sea cual sea la actual.
 pub const FIRST: i32 = i32::MIN;
+/// Siguiente opción en una lista circular.
 pub fn cycle<T: PartialEq + Clone>(options: &[T], current: &T, by: i32) -> T {
     if by == FIRST { return options[0].clone() }
     let i = options.iter().position(|o| o == current).unwrap_or(0) as i32;
@@ -97,7 +97,7 @@ pub fn cycle<T: PartialEq + Clone>(options: &[T], current: &T, by: i32) -> T {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Key {
     Group, Language, Oled, Platforms, Services, Update, AutoSource, Voice, Skip, SubtitleColor, Backup, Restore, Give, Take, Trakt, TraktId, TraktSecret, Audio, Audio2, Only, MaxResolution, MaxSize, Cam, Cached,
-    Subtitles, SubtitleSize, SubtitleBox, AutoNext, External, Folder, Donate, Debrid(Service), Tmdb,
+    Subtitles, SubtitleSize, SubtitleBox, AutoNext, External, Folder, Donate, Debrid(Service), Tmdb, Account, Password, Logout, Delete, Wifi, Clean, Notices,
 }
 
 /// Página de donaciones, fijada al compilar.
@@ -125,15 +125,16 @@ pub fn secret(name: &str) -> Option<String> { vault::get(name).filter(|s| !s.is_
 pub fn set_secret(name: &str, value: &str) -> std::io::Result<()> { vault::set(name, value) }
 
 /// Las pruebas con guion nunca leen ni tocan las claves del usuario.
+/// Con `LUMBRA_APARATO` cada prueba hace de un aparato distinto, con sus claves.
 #[cfg(not(target_os = "android"))]
-const VAULT: &str = if cfg!(feature = "guion") { "Lumbra-pruebas" } else { "Lumbra" };
+fn vault() -> String { if cfg!(feature = "guion") { format!("Lumbra-pruebas{}", std::env::var("LUMBRA_APARATO").unwrap_or_default()) } else { "Lumbra".into() } }
 #[cfg(not(target_os = "android"))]
 pub fn secret(name: &str) -> Option<String> {
-    keyring::Entry::new(VAULT, name).ok()?.get_password().ok().filter(|s| !s.is_empty())
+    keyring::Entry::new(&vault(), name).ok()?.get_password().ok().filter(|s| !s.is_empty())
 }
 #[cfg(not(target_os = "android"))]
 pub fn set_secret(name: &str, value: &str) -> Result<(), keyring::Error> {
-    let e = keyring::Entry::new(VAULT, name)?;
+    let e = keyring::Entry::new(&vault(), name)?;
     if value.is_empty() {
         return match e.delete_credential() { Err(keyring::Error::NoEntry) => Ok(()), r => r };
     }
