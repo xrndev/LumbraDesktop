@@ -2,6 +2,30 @@
 //! En Android la interfaz usa Skia, que recuerda el estado de OpenGL y falla si otro lo cambia: mpv tiene
 //! su propio contexto sobre la misma ventana. En el escritorio comparten el de la interfaz.
 
+use std::ffi::{CStr, c_char, c_void};
+
+/// Si el equipo dibuja sin tarjeta gráfica. Hay que llamarlo con el contexto activo.
+pub fn no_gpu(proc: &dyn Fn(&CStr) -> *const c_void) -> bool {
+    type GetString = unsafe extern "system" fn(u32) -> *const c_char;
+    const RENDERER: u32 = 0x1F01;
+    let p = proc(c"glGetString");
+    if p.is_null() { return false }
+    // SAFETY: puntero de glGetString entregado por el propio contexto; la firma es la de OpenGL y el texto es suyo.
+    let name = unsafe {
+        let s = std::mem::transmute::<*const c_void, GetString>(p)(RENDERER);
+        if s.is_null() { return false }
+        CStr::from_ptr(s).to_string_lossy()
+    };
+    software(&name)
+}
+fn software(name: &str) -> bool { ["llvmpipe", "softpipe", "software rasterizer", "swiftshader"].iter().any(|s| name.to_lowercase().contains(s)) }
+
+#[test]
+fn sin_tarjeta() {
+    assert!(software("llvmpipe (LLVM 20.1.2, 256 bits)"));
+    assert!(!software("NVIDIA GeForce RTX 3060/PCIe/SSE2") && !software("Mesa Intel(R) UHD Graphics 620 (KBL GT2)"));
+}
+
 #[cfg(not(target_os = "android"))]
 #[derive(Default)]
 pub struct Canvas(());

@@ -74,7 +74,11 @@ pub fn run(target: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
                         let _ = redraw.upgrade_in_event_loop(|ui| ui.window().request_redraw());
                     }));
                     match made {
-                        Some(Ok(r)) => { *renderer.borrow_mut() = Some(r); app.video_ready.set(true) }
+                        Some(Ok(r)) => {
+                            // Sin tarjeta, el dibujo de calidad de mpv va a tirones, y el de Ubuntu 24.04 sale en negro.
+                            if gl::no_gpu(get_proc_address) && let Err(e) = app.player.command_async(&["apply-profile", "fast"]) { note!("perfil rápido: {e}") }
+                            *renderer.borrow_mut() = Some(r); app.video_ready.set(true)
+                        }
                         Some(Err(e)) => note!("sin vídeo: {e}"),
                         None => note!("sin contexto para el vídeo"),
                     }
