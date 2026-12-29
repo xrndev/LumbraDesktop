@@ -12,6 +12,10 @@ if (-not (Test-Path $nsis)) {
 if (-not (Test-Path (Join-Path $root 'third_party\libmpv\libmpv-2.dll'))) { & (Join-Path $PSScriptRoot 'fetch-libmpv.ps1') }
 # Donde la aplicación busca versiones nuevas.
 if (-not $env:LUMBRA_REPO) { $env:LUMBRA_REPO = 'xrndev/LumbraDesktop' }
+# Sin esto, el programa lleva escrita la carpeta personal de quien lo compila.
+$env:RUSTFLAGS = $null
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~"
+$env:CFLAGS_x86_64_pc_windows_msvc = "/d1trimfile:$env:USERPROFILE\"
 & cargo build --release -p lumbra-desktop --manifest-path (Join-Path $root 'Cargo.toml')
 if ($LASTEXITCODE -ne 0) { throw 'No compila' }
 $version = [regex]::Match((Get-Content (Join-Path $root 'Cargo.toml') -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value

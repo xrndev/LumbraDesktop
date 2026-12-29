@@ -14,6 +14,8 @@ FROM=$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/i-slint-core-1.19.1 | 
 CARGO_ANDROID="$CARGO_ANDROID --config patch.crates-io.i-slint-core.path=\"$(cygpath -m "$PWD")/$OUT/i-slint-core\""
 # Donde la aplicación busca versiones nuevas. LUMBRA_CUENTAS, si está, es el servidor de cuentas.
 export LUMBRA_REPO="${LUMBRA_REPO:-xrndev/LumbraDesktop}"
+# Sin esto, el programa lleva escrita la carpeta personal de quien lo compila.
+[ "$PROFILE" = release ] && export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$HOME")=~" && export "CFLAGS_$U=--target=${CLANG}26 -ffile-prefix-map=$(cygpath -m "$HOME")=~" "CXXFLAGS_$U=--target=${CLANG}26 -ffile-prefix-map=$(cygpath -m "$HOME")=~"
 FEATURES=; [ "$PROFILE" = rapido ] && FEATURES="--features prueba"
 cargo build -p lumbra-android $FEATURES --profile "$PROFILE" $CARGO_ANDROID --message-format short 2>&1 | grep -E "error|warning|Finished"
 cp "$OUT/Cargo.lock.antes" Cargo.lock

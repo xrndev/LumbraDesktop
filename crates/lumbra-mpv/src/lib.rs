@@ -53,7 +53,8 @@ pub fn library_candidates() -> Vec<PathBuf> {
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
         out.push(dir.join(name));
     }
-    if cfg!(debug_assertions) || std::env::var_os("LUMBRA_DEV").is_some() {
+    #[cfg(debug_assertions)]
+    {
         out.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/libmpv").join(name));
     }
     if !cfg!(windows) {
