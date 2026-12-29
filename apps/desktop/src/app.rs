@@ -149,7 +149,7 @@ impl App {
         #[cfg(target_os = "android")]
         let certs = { let p = dir.join("certificados.pem"); http::write_certs(&p)?; p.to_string_lossy().into_owned() };
         let player = Player::new(
-            &[#[cfg(target_os = "android")] ("tls-ca-file", &certs), #[cfg(target_os = "android")] ("tls-verify", "yes"), ("log-file", &log), ("hwdec", if cfg!(target_os = "android") { "mediacodec,mediacodec-copy" } else { "auto" }), ("cache", "yes"), ("demuxer-max-bytes", "96MiB"), ("demuxer-max-back-bytes", "32MiB"), ("network-timeout", "20"), ("sub-auto", "no"), ("sub-font-size", "46")],
+            &[#[cfg(target_os = "android")] ("tls-ca-file", &certs), #[cfg(target_os = "android")] ("tls-verify", "yes"), ("log-file", &log), ("hwdec", if cfg!(target_os = "android") { "mediacodec,mediacodec-copy" } else if cfg!(windows) { "auto" } else { "auto-safe" }), ("cache", "yes"), ("demuxer-max-bytes", "96MiB"), ("demuxer-max-back-bytes", "32MiB"), ("network-timeout", "20"), ("sub-auto", "no"), ("sub-font-size", "46")],
             |event| { let _ = invoke_from_event_loop(move || if let Some(a) = app() { a.on_player(event) }); },
         )?;
         let profiles = store.profiles()?;

@@ -23,7 +23,7 @@ Section: video
 Priority: optional
 Homepage: https://github.com/$LUMBRA_REPO
 Depends: libc6, libmpv2, libegl1, libgl1, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxcursor1, libxi6, libxrandr2
-Recommends: xdg-desktop-portal, gnome-keyring | kwalletmanager | keepassxc
+Recommends: fonts-noto-core, fonts-noto-cjk, xdg-desktop-portal, gnome-keyring | kwalletmanager | keepassxc
 Description: Reproductor de películas y series
  Compatible con addons de Stremio y servicios debrid.
 FIN

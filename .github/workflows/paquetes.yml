@@ -41,11 +41,14 @@ jobs:
           export LUMBRA_DATA=$PWD/datos LUMBRA_REGISTRO=$PWD/mpv.log
           # La primera vez sale la guía de inicio; el vídeo se ve en la segunda.
           xvfb-run -s '-screen 0 1400x900x24' sh -c 'lumbra 2> errores.txt & sleep 12; import -window root inicio.png; kill -0 $! && kill $!' || { cat errores.txt; exit 1; }
-          xvfb-run -s '-screen 0 1400x900x24' sh -c 'lumbra video.mp4 2> errores.txt & sleep 12; import -window root video.png; kill -0 $! && kill $!' || { cat errores.txt; exit 1; }
-          cat errores.txt; grep -i 'VO:\|error' mpv.log | head
+          xvfb-run -s '-screen 0 1400x900x24' sh -c 'lumbra video.mp4 2> errores.txt & for n in 1 2 3; do sleep 5; import -window root video-$n.png; done; kill -0 $! && kill $!' || { cat errores.txt; exit 1; }
+          cat errores.txt; grep -i 'VO:\|error\|hwdec\|decod' mpv.log | cut -c1-200 | head -40
+          # Que se abra no basta: el vídeo tiene que verse.
+          for n in 1 2 3; do echo "$n: $(convert video-$n.png -colorspace gray -format '%[fx:mean]' info:)"; done
+          [ "$(convert video-3.png -colorspace gray -format '%[fx:mean>0.15]' info:)" = 1 ]
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'capturas-linux-${{ strategy.job-index }}', path: '*.png' }
+        with: { name: 'capturas-linux-${{ strategy.job-index }}', path: "*.png\nmpv.log" }
   mac:
     runs-on: macos-latest
     steps:
