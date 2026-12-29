@@ -41,6 +41,10 @@ pub trait Device: Send + Sync {
     /// Abre la cámara para leer el código de otro equipo. `help`: qué se le dice al usuario.
     fn scan(&self, help: &str);
     fn share(&self, text: &str);
+    /// Hay con qué dictar.
+    fn can_listen(&self) -> bool;
+    /// Escucha una búsqueda. `language`: como "es-ES".
+    fn listen(&self, language: &str);
 }
 pub static DEVICE: std::sync::OnceLock<Box<dyn Device>> = std::sync::OnceLock::new();
 fn with(f: impl FnOnce(&dyn Device)) { if let Some(d) = DEVICE.get() { f(&**d) } }
@@ -72,6 +76,10 @@ pub fn notices(on: bool, ask: bool) { with(|d| d.notices(on, ask)) }
 pub fn install(path: &str) { with(|d| d.install(path)) }
 pub fn scan(help: &str) { with(|d| d.scan(help)) }
 pub fn share(text: &str) { with(|d| d.share(text)) }
+pub fn can_listen() -> bool { DEVICE.get().is_some_and(|d| d.can_listen()) }
+pub fn listen(language: &str) { with(|d| d.listen(language)) }
+/// Lo que ha entendido el micrófono. Desde cualquier hilo.
+pub fn heard(text: &str) { let text = text.to_string(); let _ = slint::invoke_from_event_loop(move || crate::app::with(|a| a.heard(&text))); }
 /// Lo que ha leído la cámara. Verdadero si es un código de Lumbra. Desde cualquier hilo.
 pub fn scanned(text: &str) -> bool {
     if lumbra_core::transfer::from_qr(text).is_none() { return false }

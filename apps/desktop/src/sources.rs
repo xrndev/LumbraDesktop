@@ -96,7 +96,9 @@ impl SourceState {
     fn uses(&mut self, f: &Found) { self.current = identity(&f.stream).map(|id| (id, f.release.languages.audio.clone())) }
 }
 /// Una temporada que se está preparando para descargar: se busca la fuente de cada episodio, de uno en uno.
-pub struct Batch { profile: i64, meta: Meta, left: VecDeque<usize>, added: u32, missed: u32, group: Option<String>, state: SourceState }
+pub struct Batch { profile: i64, meta: Meta, left: VecDeque<usize>, added: u32, missed: u32, group: Option<String>, state: SourceState,
+    /// La ha pedido Lumbra, no el usuario: no se avisa.
+    quiet: bool }
 thread_local!(static EPOCH: std::cell::Cell<u64> = const { std::cell::Cell::new(1) });
 /// La búsqueda en marcha con ese número: la de la pantalla, la de la temporada o la del episodio siguiente.
 fn search(st: &mut crate::app::State, epoch: u64) -> Option<&mut SourceState> {
@@ -365,7 +367,30 @@ impl App {
         let left: VecDeque<usize> = episodes.into_iter().filter(|i| !have.contains(&meta.videos[*i].id)).collect();
         if left.is_empty() { self.say(t.get_already_downloaded()); return }
         self.say(format!("{} {}", t.get_season_start(), left.len()).into());
-        self.st.borrow_mut().batch = Some(Batch { profile, meta, left, added: 0, missed: 0, group: None, state: Default::default() });
+        self.st.borrow_mut().batch = Some(Batch { profile, meta, left, added: 0, missed: 0, group: None, state: Default::default(), quiet: false });
+        self.next_in_season();
+    }
+    /// Igual, pero sin que nadie lo haya pedido ahora: espera su turno.
+    pub fn prepare_episodes(self: &Rc<Self>, meta: Meta, episodes: Vec<usize>) {
+        let profile = self.st.borrow().profile;
+        // Las que fallaron o están en pausa las decide el usuario.
+        let have: HashSet<String> = self.store.offline(Some(profile)).unwrap_or_default().into_iter().map(|o| o.video).collect();
+        let left: VecDeque<usize> = episodes.into_iter().filter(|i| !have.contains(&meta.videos[*i].id)).collect();
+        if left.is_empty() { return }
+        {
+            let q = &mut self.st.borrow_mut().waiting_batches;
+            q.retain(|b| b.profile != profile || b.meta.id != meta.id);
+            q.push_back(Batch { profile, meta, left, added: 0, missed: 0, group: None, state: Default::default(), quiet: true });
+        }
+        self.next_batch();
+    }
+    fn next_batch(self: &Rc<Self>) {
+        {
+            let st = &mut *self.st.borrow_mut();
+            if st.batch.is_some() { return }
+            let Some(b) = st.waiting_batches.pop_front() else { return };
+            st.batch = Some(b);
+        }
         self.next_in_season();
     }
     fn next_in_season(self: &Rc<Self>) {
@@ -374,13 +399,15 @@ impl App {
             let profile = st.profile;
             let Some(b) = &mut st.batch else { return };
             // Con otro perfil ya no se sabe para quién sería.
-            if b.profile != profile { st.batch = None; return }
+            if b.profile != profile { st.batch = None; st.waiting_batches.clear(); return }
             b.left.pop_front().map(|i| wanted(&b.meta, Some(i)))
         };
         if let Some(w) = next { self.find_sources(w, true, For::Season); let epoch = self.st.borrow().batch.as_ref().map_or(0, |b| b.state.epoch); self.advance_season(epoch); return }
         let Some(b) = self.st.borrow_mut().batch.take() else { return };
+        if b.quiet { self.next_batch(); return }
         let t = self.ui.global::<Str>();
         self.say(if b.missed == 0 { format!("{}: {}", t.get_season_added(), b.added) } else { format!("{}: {}. {}: {}", t.get_season_added(), b.added, t.get_season_missed(), b.missed) }.into());
+        self.next_batch();
     }
     fn advance_season(self: &Rc<Self>, epoch: u64) {
         let services = configured();
@@ -398,7 +425,7 @@ impl App {
             Some((address(client, services, &f, &w).await?, f))
         }, move |a, r| {
             let same = { let st = a.st.borrow(); st.batch.as_ref().is_some_and(|b| b.state.epoch == epoch && b.profile == st.profile) };
-            if !same { a.st.borrow_mut().batch = None; return }
+            if !same { let mut st = a.st.borrow_mut(); st.batch = None; st.waiting_batches.clear(); return }
             let ok = r.as_ref().is_some_and(|(url, f)| a.save_offline(url, wanted, f, true));
             if let Some(b) = &mut a.st.borrow_mut().batch {
                 if ok { b.added += 1 } else { b.missed += 1 }
@@ -451,7 +478,12 @@ impl App {
             let mut st = self.st.borrow_mut();
             let base = st.settings.preferences();
             let s = &mut st.sources;
-            s.language = cycle(&[None, Some(Lang::Castellano), Some(Lang::Latino), Some(Lang::English)], &s.language, 1);
+            // Los preferidos y los que traen estas fuentes.
+            let mut found: Vec<Lang> = s.all.iter().flat_map(|f| f.release.languages.audio.iter().copied()).filter(|l| !matches!(l, Lang::EspanolSinConfirmar | Lang::Multi)).collect();
+            found.sort();
+            let mut options: Vec<Option<Lang>> = vec![None];
+            for l in base.languages.iter().copied().chain(found) { if !options.contains(&Some(l)) { options.push(Some(l)) } }
+            s.language = cycle(&options, &s.language, 1);
             (s.filter.languages, s.filter.only_preferred) = match s.language { Some(l) => (vec![l], true), None => (base.languages, false) };
         }
         self.show_sources();

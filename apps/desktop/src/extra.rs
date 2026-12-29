@@ -10,9 +10,6 @@ use lumbra_core::{time, tmdb};
 use slint::ComponentHandle;
 use std::rc::Rc;
 
-/// Semana y media: las series en emisión van sumando episodios.
-const AGE: i64 = 7 * 86_400;
-
 /// Abre una página en el navegador del usuario. Solo direcciones fijadas en el código.
 #[cfg(target_os = "android")]
 pub fn open_page(url: &str) -> bool { webbrowser::open(url).is_ok() }
@@ -41,7 +38,7 @@ fn translate(m: &mut Meta, d: &Found, overview: bool) {
         if !e.3.is_empty() { v.overview = Some(e.3.clone()) }
     }
 }
-fn aired(released: Option<&str>, today: &str) -> bool { released.and_then(|r| r.get(..10)).is_none_or(|d| d <= today) }
+pub fn aired(released: Option<&str>, today: &str) -> bool { released.and_then(|r| r.get(..10)).is_none_or(|d| d <= today) }
 
 impl App {
     /// Pide lo que falta de la ficha abierta. `overview`: la sinopsis actual no está en el idioma del usuario.
@@ -51,15 +48,8 @@ impl App {
         let (http, store) = (self.http.clone(), self.store.clone());
         self.task(async move {
             let (country, language) = crate::settings::region(&language);
-            let key = format!("details:{country}:{language}:{id}");
-            let saved = store.cached(&key).ok().flatten();
-            if let Some((b, age)) = &saved && *age < AGE && let Ok(d) = serde_json::from_str(b) { return Some(d) }
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            match platforms::details(&http, &id, &names, series, &country, language).await {
-                Ok(d) => { if let Ok(b) = serde_json::to_string(&d) { let _ = store.save_cache(&key, &b); } Some(d) }
-                // Lo guardado, aunque sea viejo, es mejor que nada.
-                Err(e) => { note!("ficha: {e}"); saved.and_then(|(b, _)| serde_json::from_str(&b).ok()) }
-            }
+            platforms::saved_details(&http, &store, &id, &names, series, &country, language).await.map_err(|e| note!("ficha: {e}")).ok()
         }, move |a, d: Option<Found>| {
             let Some(d) = d else { return };
             {
@@ -84,6 +74,7 @@ impl App {
         if !o.similar.is_empty() { v.push(row("similar", t.get_similar(), false)) }
         v.push(row("download", t.get_download_action(), false));
         if o.shown.len() > 1 { v.push(row("season", t.get_download_season(), false)) }
+        if o.meta.kind == "series" && !o.meta.videos.is_empty() { v.push(row("auto", t.get_auto_download(), self.is_auto(&o.meta.id, st.profile))) }
         let (items, seen) = self.markable(o, st.profile);
         if !items.is_empty() { v.push(row("watched", match (o.shown.is_empty(), seen) { (true, false) => t.get_mark_watched(), (true, true) => t.get_is_watched(), (_, false) => t.get_mark_season(), (_, true) => t.get_season_watched() }, seen)) }
         self.ui.global::<Details>().set_actions(model(v));
@@ -117,6 +108,7 @@ impl App {
         match id {
             "watched" => self.mark(None),
             "download" => self.download_default(),
+            "auto" => self.toggle_auto(),
             "season" => {
                 let today = time::iso(time::now());
                 let all = self.st.borrow().open.as_ref().map(|o| o.shown.iter().copied().filter(|i| aired(o.meta.videos[*i].released.as_deref(), &today[..10])).collect()).unwrap_or_default();

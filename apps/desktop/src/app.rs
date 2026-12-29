@@ -42,11 +42,11 @@ pub struct State {
     pub settings: Settings,
     pub addons: Vec<StoredAddon>,
     pub plugins: Vec<PluginRepo>,
-    pub home: Shelf, pub search: Shelf, pub library: Shelf, pub browse: Shelf, pub browsing: Browsing,
-    home_slots: Vec<Option<Row>>, home_order: Vec<String>,
+    pub home: Shelf, pub search: Shelf, pub library: Shelf, pub browse: Shelf, pub calendar: Shelf, pub browsing: Browsing,
+    pub home_slots: Vec<Option<Row>>, home_order: Vec<String>,
     stack: Vec<Page>,
     keys: Vec<Key>,
-    search_epoch: u64, home_epoch: u64, pub detail_epoch: u64,
+    pub search_epoch: u64, pub home_epoch: u64, pub detail_epoch: u64,
     pub open: Option<Open>,
     /// Fichas a las que volver desde sus parecidos, con su imagen y lo que se estaba explorando.
     pub trail: Vec<(Open, Image, Browsing)>,
@@ -55,6 +55,13 @@ pub struct State {
     pub update_file: Option<PathBuf>,
     pub ahead: Option<crate::sources::Ahead>,
     pub batch: Option<crate::sources::Batch>,
+    /// Episodios que se preparan solos cuando acabe lo que haya en marcha.
+    pub waiting_batches: std::collections::VecDeque<crate::sources::Batch>,
+    /// Búsqueda de la que son las filas y el puesto de cada una.
+    pub search_ranks: (u64, HashMap<u64, u8>),
+    pub choose: crate::discover::Choosing,
+    /// Filas del inicio que enseña el panel para ordenarlas.
+    pub row_ids: Vec<String>,
     pub keep_speed: bool,
     /// Segundo en el que seguir al cambiar de fuente.
     pub resume_at: Option<f64>,
@@ -85,8 +92,8 @@ pub struct State {
 }
 
 /// De dónde sale una fila del inicio.
-pub enum Place { Addon(String, String, String), Platform(usize, usize), Kids(usize, usize), News }
-pub struct Feed { pub title: String, pub key: String, pub from: Place }
+pub enum Place { Addon(String, String, String), Platform(usize, usize), Kids(usize, usize), News, Going, Soon, ForYou }
+pub struct Feed { pub id: String, pub title: String, pub key: String, pub from: Place }
 
 pub struct App {
     pub ui: AppWindow, pub player: Player, pub store: Arc<Store>,
@@ -98,6 +105,8 @@ pub struct App {
     /// Pantallas para el dedo: primera fila a la vista, cuántas y cuántas carátulas por fila.
     views: RefCell<std::collections::HashMap<i32, (i32, i32, i32)>>,
     pub fullscreen: Cell<bool>,
+    /// Aumento de la interfaz y escala que pide la pantalla.
+    zoom: Cell<(f32, f32)>,
     pub before_float: Cell<Option<slint::LogicalSize>>,
     pub offline: crate::offline::Queue, pub tv: crate::tv::Tv,
     pub cloud: crate::cloud::Cloud, pub thumbs: crate::thumbs::Thumbs,
@@ -141,12 +150,12 @@ impl App {
             images: Arc::new(Images::new(http, dir.join("images"))),
             st: RefCell::new(State {
                 profile, settings: Settings::default(), addons: store.addons()?, plugins: store.setting(1, "plugins")?.unwrap_or_default(),
-                home: Shelf::default(), search: Shelf::default(), library: Shelf::default(), browse: Shelf::default(), browsing: Browsing::default(), home_slots: vec![], home_order: vec![], stack: vec![], keys: vec![],
+                home: Shelf::default(), search: Shelf::default(), library: Shelf::default(), browse: Shelf::default(), calendar: Shelf::default(), waiting_batches: Default::default(), search_ranks: Default::default(), choose: Default::default(), row_ids: vec![], browsing: Browsing::default(), home_slots: vec![], home_order: vec![], stack: vec![], keys: vec![],
                 search_epoch: 0, home_epoch: 0, detail_epoch: 0, open: None, trail: vec![], keep_speed: false, resume_at: None, ahead: None, batch: None, update_file: None, sources: SourceState::default(), playing: None,
                 learned: store.setting(1, "learned-spanish")?.unwrap_or_default(), marked: store.setting(1, "marked-spanish")?.unwrap_or_default(),
                 kids: false, locked: profiles.len() > 1 || profiles.iter().any(|p| p.locked), ask: None, confirm: None, choosing: None, held: None, giving: None, arrived: None, trakt_code: None, trakt_busy: false, update: None, voice_progress: None,
             }),
-            store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fitting: Timer::default(), stuck: Timer::default(), eye: Default::default(), views: Default::default(), fullscreen: Cell::new(false), before_float: Cell::default(), offline: Default::default(), cloud: Default::default(), thumbs: Default::default(), tv: Default::default(), video_ready: Cell::new(false), waiting: RefCell::default(),
+            store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fitting: Timer::default(), stuck: Timer::default(), eye: Default::default(), views: Default::default(), fullscreen: Cell::new(false), zoom: Cell::new((1.0, 0.0)), before_float: Cell::default(), offline: Default::default(), cloud: Default::default(), thumbs: Default::default(), tv: Default::default(), video_ready: Cell::new(false), waiting: RefCell::default(),
         });
         APP.set(Some(app.clone()));
         {
@@ -155,6 +164,7 @@ impl App {
             c.set_home(st.home.model());
             c.set_search(st.search.model());
             c.set_library(st.library.model());
+            c.set_calendar(st.calendar.model());
             app.ui.global::<Browse>().set_grid(st.browse.model());
         }
         app.wire();
@@ -168,6 +178,8 @@ impl App {
         app.next_download();
         app.start_cloud();
         app.clean_downloads();
+        // Con todo lo demás ya en marcha.
+        Timer::single_shot(Duration::from_secs(12), || with(|a| a.keep_ready()));
         #[cfg(target_os = "android")]
         crate::device::notices(crate::notices::enabled(&app.store), false);
         let (s, d) = (app.store.clone(), dir.join("images"));
@@ -224,6 +236,14 @@ impl App {
         on!(Services.on_toggle(id) |a, id| a.toggle_service(id));
         on!(Services.on_shift(id, by) |a, id, by| a.move_service(id, by));
         on!(Services.on_done() |a| a.ui.global::<Services>().set_open(false));
+        on!(Choose.on_show() |a| a.show_choose());
+        on!(Choose.on_with(i) |a, i| a.choose_with(i));
+        on!(Choose.on_vote(yes) |a, yes| a.vote(yes));
+        on!(Choose.on_turn() |a| a.choose_turn());
+        on!(Choose.on_again() |a| a.deal());
+        on!(Summary.on_show(by) |a, by| a.show_year(by));
+        on!(Summary.on_share() |a| a.share_year());
+        on!(Ui.on_listen() |a| crate::device::listen(&a.tmdb_language().replace('_', "-")));
         on!(Account.on_show() |a| a.show_account());
         on!(Account.on_submit(s, x, y) |a, s, x, y| a.submit_account(s, &x, &y));
         on!(Pair.on_take(c) |a, c| a.take_copy(c.into()));
@@ -302,6 +322,7 @@ impl App {
             Page::Settings => self.show_settings(),
             Page::Profiles => self.show_profiles(),
             Page::Browse => self.start_browse(Browsing::default()),
+            Page::Calendar => self.load_calendar(),
             _ => {}
         }
         self.ui.global::<Ui>().set_page(page);
@@ -310,7 +331,8 @@ impl App {
     /// Abre una sección desde "Más": Atrás vuelve allí.
     pub fn enter_section(self: &Rc<Self>, page: Page) {
         self.go(page);
-        if self.page() == page { self.st.borrow_mut().stack.push(Page::More) }
+        // En el ordenador se llega desde la biblioteca.
+        if self.page() == page { self.st.borrow_mut().stack.push(if self.touch() { Page::More } else { Page::Library }) }
     }
     /// Tocar la sección en la que ya se está vuelve arriba.
     fn to_top(&self, page: Page) {
@@ -335,6 +357,7 @@ impl App {
             Page::Downloads => self.show_downloads(),
             Page::Home => self.load_home(),
             Page::Library => self.load_library(),
+            Page::Calendar => self.refresh_posters(Page::Calendar),
             _ => {}
         }
         self.ui.global::<Ui>().set_page(to);
@@ -378,30 +401,35 @@ impl App {
         format!("{name} · {kind}")
     }
 
-    /// Filas del inicio en orden, sin contar "Seguir viendo".
-    pub fn feeds(&self, st: &State) -> Vec<Feed> {
+    /// Filas del inicio que quiere ver el usuario, en su orden.
+    pub fn feeds(&self, st: &State) -> Vec<Feed> { crate::discover::arrange(self.all_feeds(st), |f| &f.id, &st.settings.home_order, &st.settings.home_hidden).0 }
+    pub fn all_feeds(&self, st: &State) -> Vec<Feed> {
         let t = self.ui.global::<Str>();
-        let mut out = vec![Feed { title: t.get_new_episodes().into(), key: format!("news:{}", st.profile), from: Place::News }];
+        let (country, language) = settings::region(&st.settings.language);
+        let own = |id: &str, title: SharedString, key: String, from| Feed { id: id.into(), title: title.into(), key, from };
+        let mut out = vec![
+            own("going", t.get_continue_watching(), String::new(), Place::Going), own("news", t.get_new_episodes(), format!("news:{}", st.profile), Place::News),
+            own("soon", t.get_soon(), String::new(), Place::Soon), own("foryou", t.get_foryou(), format!("foryou:{}:{country}:{language}", st.profile), Place::ForYou),
+        ];
         // Un perfil infantil solo ve lo que tiene calificación para niños.
         if st.settings.platforms || st.kids {
-            let (country, language) = settings::region(&st.settings.language);
-            for p in st.settings.services.iter().filter_map(|c| platforms::PLATFORMS.iter().position(|p| p.0 == c)) {
-                let (code, name) = platforms::PLATFORMS[p];
+            for p in st.settings.services.iter().filter_map(|c| platforms::position(c)) {
+                let (code, name, _) = platforms::PLATFORMS[p];
                 if st.kids {
                     for (k, what) in [t.get_series(), t.get_movies()].into_iter().enumerate() {
-                        out.push(Feed { title: format!("{name} · {what}"), key: format!("kids:{country}:{language}:{code}:{k}"), from: Place::Kids(p, k) });
+                        out.push(Feed { id: format!("{code}:{k}"), title: format!("{name} · {what}"), key: format!("kids:{country}:{language}:{code}:{k}"), from: Place::Kids(p, k) });
                     }
                     continue;
                 }
                 for (k, kind) in platforms::Kind::ALL.iter().enumerate() {
                     let what = match kind { platforms::Kind::Week => t.get_week(), platforms::Kind::New => t.get_new(), platforms::Kind::Series => t.get_series(), platforms::Kind::Movies => t.get_movies() };
-                    out.push(Feed { title: format!("{name} · {what}"), key: format!("platform:{country}:{language}:{code}:{k}"), from: Place::Platform(p, k) });
+                    out.push(Feed { id: format!("{code}:{k}"), title: format!("{name} · {what}"), key: format!("platform:{country}:{language}:{code}:{k}"), from: Place::Platform(p, k) });
                 }
             }
         }
         for a in st.addons.iter().filter(|a| a.enabled && !st.kids) {
             for c in a.manifest.catalogs.iter().filter(|c| c.is_browsable()) {
-                out.push(Feed { title: self.catalog_title(c, &a.manifest.name), key: format!("catalog:{}:{}:{}:{}", env!("CARGO_PKG_VERSION"), a.url, c.kind, c.id), from: Place::Addon(a.url.clone(), c.kind.clone(), c.id.clone()) });
+                out.push(Feed { id: crate::discover::addon_row(&a.url, &c.kind, &c.id), title: self.catalog_title(c, &a.manifest.name), key: format!("catalog:{}:{}:{}:{}", env!("CARGO_PKG_VERSION"), a.url, c.kind, c.id), from: Place::Addon(a.url.clone(), c.kind.clone(), c.id.clone()) });
             }
         }
         out
@@ -413,12 +441,12 @@ impl App {
             st.home_epoch += 1;
             let feeds = self.feeds(&st);
             let progress = self.store.continue_watching(st.profile, 20).unwrap_or_default();
-            let title = self.ui.global::<Str>().get_continue_watching();
             let mut old: Vec<Option<Row>> = std::mem::take(&mut st.home_slots);
             old.extend(std::mem::take(&mut st.home.rows).into_iter().map(Some));
             // Se reutilizan las filas que ya existen para no recargar sus carátulas.
             let slots = feeds.iter().map(|f| old.iter_mut().find(|r| r.as_ref().is_some_and(|r| r.title == f.title)).and_then(Option::take));
-            st.home_slots = std::iter::once(Some(Row::new(&title, progress.iter().map(from_progress).collect()))).chain(slots).collect();
+            let slots = slots.collect::<Vec<_>>();
+            st.home_slots = feeds.iter().zip(slots).map(|(f, old)| if matches!(f.from, Place::Going) { Some(Row::new(&f.title, progress.iter().map(from_progress).collect())) } else { old }).collect();
             (feeds, st.home_epoch, settings::region(&st.settings.language))
         };
         let global = self.ui.global::<Catalog>();
@@ -426,10 +454,11 @@ impl App {
         let mut pending = 0;
         // Una sola petición trae las cuatro filas de cada plataforma.
         let mut stale: Vec<Vec<(usize, Feed)>> = platforms::PLATFORMS.iter().map(|_| vec![]).collect();
-        for (i, f) in feeds.into_iter().enumerate() {
-            let slot = i + 1;
+        for (slot, f) in feeds.into_iter().enumerate() {
+            match f.from { Place::Going => continue, Place::Soon => { self.load_soon(slot, epoch, f.title); continue } _ => {} }
             let stored = self.store.cached(&f.key).ok().flatten();
             let fresh = stored.as_ref().is_some_and(|(_, age)| *age < CATALOG_AGE);
+            if matches!(f.from, Place::ForYou) { self.load_foryou(slot, epoch, f, stored, fresh); continue }
             if self.st.borrow().home_slots[slot].is_none() && let Some((body, _)) = &stored && let Ok(m) = serde_json::from_str::<Vec<Meta>>(body) { self.fill_home(slot, &m, &f) }
             if let Place::News = f.from { self.load_news(slot, epoch, f, stored.filter(|_| fresh)); continue }
             if fresh { continue }
@@ -526,7 +555,7 @@ impl App {
         row.more = true;
         if let Some(s) = self.st.borrow_mut().home_slots.get_mut(slot) { *s = Some(row) }
     }
-    fn publish_home(self: &Rc<Self>) {
+    pub fn publish_home(self: &Rc<Self>) {
         let g = self.ui.global::<Catalog>();
         let at = (g.get_home_row(), g.get_home_col());
         // Fila que hay arriba del todo, si la cabecera ya no se ve.
@@ -542,8 +571,7 @@ impl App {
             let old = std::mem::take(&mut st.home.rows);
             let mut all: Vec<Row> = old.into_iter().filter(|o| !ready.iter().any(|r| r.title == o.title)).collect();
             all.extend(ready);
-            let first = self.ui.global::<Str>().get_continue_watching();
-            let order: Vec<String> = std::iter::once(first.to_string()).chain(self.feeds(&st).into_iter().map(|f| f.title)).collect();
+            let order: Vec<String> = self.feeds(&st).into_iter().map(|f| f.title).collect();
             all.retain(|r| order.contains(&r.title));
             all.sort_by_key(|r| order.iter().position(|t| *t == r.title));
             st.home.set(all);
@@ -575,7 +603,7 @@ impl App {
     }
 
     fn shelf(st: &mut State, page: Page) -> Option<&mut Shelf> {
-        Some(match page { Page::Home => &mut st.home, Page::Search => &mut st.search, Page::Library => &mut st.library, Page::Browse => &mut st.browse, _ => return None })
+        Some(match page { Page::Home => &mut st.home, Page::Search => &mut st.search, Page::Library => &mut st.library, Page::Browse => &mut st.browse, Page::Calendar => &mut st.calendar, _ => return None })
     }
     fn load_posters(self: &Rc<Self>, page: Page, row: i32, first: i32, visible: i32) {
         if page == Page::Home { self.load_hero() }
@@ -623,7 +651,8 @@ impl App {
         });
     }
 
-    fn find(self: &Rc<Self>, q: SharedString) {
+    pub fn images(&self) -> Arc<Images> { self.images.clone() }
+    pub fn find(self: &Rc<Self>, q: SharedString) {
         let epoch = { let mut st = self.st.borrow_mut(); st.search_epoch += 1; st.search_epoch };
         let g = self.ui.global::<Catalog>();
         g.set_query(q.clone());
@@ -633,6 +662,7 @@ impl App {
         // Espera a que se deje de escribir.
         self.typing.start(TimerMode::SingleShot, Duration::from_millis(280), move || {
             let Some(a) = app() else { return };
+            a.search_more(epoch, &q);
             if a.st.borrow().kids {
                 let (http, region) = (a.http.clone(), settings::region(&a.st.borrow().settings.language));
                 let filter = platforms::Filter { query: Some(q.clone()), kids: true, ..Default::default() };
@@ -640,9 +670,8 @@ impl App {
                     if a.st.borrow().search_epoch != epoch { return }
                     let t = a.ui.global::<Str>();
                     let rows = [("movie", t.get_movies()), ("series", t.get_series())].map(|(k, name)| Row::new(&name, m.iter().filter(|m| m.kind == k).map(|m| Card { local: true, ..from_meta(m) }).collect()));
-                    a.st.borrow_mut().search.set(rows.into());
+                    a.place_search(epoch, 2, rows.into());
                     a.ui.global::<Catalog>().set_loading(false);
-                    a.refresh_posters(Page::Search);
                 });
                 return;
             }
@@ -658,9 +687,8 @@ impl App {
                 // El mismo título puede llegar por varios catálogos.
                 let mut seen = std::collections::HashSet::new();
                 let rows = found.into_iter().map(|(t, m)| Row::new(&t, m.iter().filter(|m| seen.insert(m.id.clone())).map(from_meta).collect())).collect();
-                a.st.borrow_mut().search.set(rows);
+                a.place_search(epoch, 2, rows);
                 a.ui.global::<Catalog>().set_loading(false);
-                a.refresh_posters(Page::Search);
             });
         });
     }
@@ -991,18 +1019,36 @@ impl App {
         // El texto original está en español de España: no necesita traducción.
         let _ = slint::select_bundled_translation(if s.language == "es" { "" } else { &s.language });
         self.ui.global::<Theme>().set_oled(s.oled);
+        self.ui.global::<Theme>().set_contrast(s.contrast);
+        self.apply_zoom();
         self.ui.global::<Playback>().set_volume(s.volume);
         for (k, v) in [("volume", s.volume.to_string()), ("sub-scale", format!("{:.2}", s.subtitle_scale as f32 / 100.0)),
             ("sub-color", s.subtitle_color.clone()), ("sub-border-style", if s.subtitle_box { "opaque-box" } else { "outline-and-shadow" }.into()), ("sub-back-color", if s.subtitle_box { "#B0000000" } else { "#00000000" }.into())] {
             if let Err(e) = self.player.set(k, &v) { note!("{k}: {e}") }
         }
     }
+    /// Agranda toda la interfaz. La escala de la pantalla puede cambiar al moverla de monitor: se vuelve a mirar en cada dibujo.
+    pub fn apply_zoom(&self) {
+        let w = self.ui.window();
+        let (applied, base) = self.zoom.get();
+        let now = w.scale_factor();
+        let base = if (now - applied * base).abs() < 0.001 { base } else { now };
+        let zoom = self.st.borrow().settings.zoom.clamp(100, *settings::zooms().last().unwrap_or(&100)) as f32 / 100.0;
+        self.zoom.set((zoom, base));
+        self.ui.global::<Ui>().set_zoom(zoom);
+        if (now - base * zoom).abs() < 0.001 { return }
+        let size = w.size();
+        w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: base * zoom });
+        w.dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(base * zoom) });
+    }
+    /// Falso si el sistema ha cambiado la escala por su cuenta.
+    pub fn zoom_held(&self) -> bool { let (z, b) = self.zoom.get(); (self.ui.window().scale_factor() - z * b).abs() < 0.001 }
     pub fn lang_name(&self, l: Lang) -> SharedString {
         let s = self.ui.global::<Str>();
         match l {
             Lang::Castellano => s.get_castellano(), Lang::Latino => s.get_latino(), Lang::EspanolSinConfirmar => s.get_spanish_unknown(), Lang::English => s.get_english(),
             Lang::Portuguese => s.get_portuguese(), Lang::Brazilian => s.get_brazilian(), Lang::French => s.get_french(), Lang::Italian => s.get_italian(),
-            Lang::German => s.get_german(), Lang::Japanese => s.get_japanese(), l => l.label().into(),
+            Lang::German => s.get_german(), Lang::Japanese => s.get_japanese(), l => l.name().into(),
         }
     }
     pub fn resolution_name(r: lumbra_core::release::Resolution) -> &'static str {
@@ -1034,6 +1080,9 @@ impl App {
         add(Key::Group, t.get_group_general(), no(), no(), 2);
         add(Key::Language, t.get_set_language(), no(), settings::LANGUAGES.iter().find(|l| l.0 == s.language).map_or("", |l| l.1).into(), 0);
         add(Key::Oled, t.get_set_oled(), no(), yes(s.oled), 0);
+        add(Key::Zoom, t.get_set_zoom(), no(), format!("{} %", s.zoom).into(), 0);
+        add(Key::Contrast, t.get_set_contrast(), no(), yes(s.contrast), 0);
+        add(Key::Rows, t.get_set_rows(), t.get_set_rows_help(), no(), 3);
         add(Key::Platforms, t.get_set_platforms(), t.get_set_platforms_help(), yes(s.platforms), 0);
         add(Key::Services, t.get_set_services(), no(), s.services.len().to_string().into(), 3);
         add(Key::Update, t.get_set_update(), no(), newer.map_or(env!("CARGO_PKG_VERSION").into(), |v| format!("{} → {v}", env!("CARGO_PKG_VERSION")).into()), 3);
@@ -1062,7 +1111,9 @@ impl App {
         add(Key::MaxSize, t.get_set_size(), no(), s.sources.max_size.map_or(t.get_any(), |b| format!("{} GB", b >> 30).into()), 0);
         add(Key::Cached, t.get_set_cached(), no(), yes(s.sources.only_cached), 0);
         add(Key::Cam, t.get_set_cam(), no(), yes(s.sources.allow_cam), 0);
-        add(Key::Voice, t.get_set_voice(), t.get_set_voice_help(), ask(Key::Voice, progress.map_or(if voice::installed(&crate::account::voice_dir()) { t.get_installed() } else { t.get_no() }, |p| format!("{p} %").into())), 3);
+        // Solo le sirve a quien ve cosas en español.
+        let spanish = [s.audio, s.audio2].iter().any(|l| matches!(l, Some(Lang::Castellano | Lang::Latino)));
+        if spanish || progress.is_some() { add(Key::Voice, t.get_set_voice(), t.get_set_voice_help(), ask(Key::Voice, progress.map_or(if voice::installed(&crate::account::voice_dir()) { t.get_installed() } else { t.get_no() }, |p| format!("{p} %").into())), 3) }
         add(Key::Group, t.get_group_player(), no(), no(), 2);
         add(Key::Subtitles, t.get_set_subs(), t.get_set_subs_help(), lang(s.subtitles, t.get_none()), 0);
         add(Key::SubtitleSize, t.get_set_sub_size(), no(), format!("{} %", s.subtitle_scale).into(), 0);
@@ -1099,6 +1150,7 @@ impl App {
             Key::MaxResolution => Self::resolution_name(s.sources.max_resolution).into(),
             Key::MaxSize => s.sources.max_size.map_or(t.get_any(), |b| format!("{} GB", b >> 30).into()),
             Key::SubtitleSize => format!("{} %", s.subtitle_scale).into(),
+            Key::Zoom => format!("{} %", s.zoom).into(),
             Key::SubtitleColor => self.color_name(&s.subtitle_color),
             Key::Skip => match s.skip { settings::Skip::Off => t.get_no(), settings::Skip::Ask => t.get_skip_ask(), settings::Skip::Auto => t.get_skip_auto() },
             _ => SharedString::default(),
@@ -1186,7 +1238,7 @@ impl App {
     }
     fn change_setting(self: &Rc<Self>, i: usize, by: i32) {
         let Some(key) = self.st.borrow().keys.get(i).copied() else { return };
-        if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Give | Key::Take | Key::Guide | Key::Report | Key::Trakt | Key::Account | Key::Password | Key::Logout | Key::Delete | Key::Wifi | Key::Clean | Key::Notices) { self.action(key); return }
+        if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Rows | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Give | Key::Take | Key::Guide | Key::Report | Key::Trakt | Key::Account | Key::Password | Key::Logout | Key::Delete | Key::Wifi | Key::Clean | Key::Notices) { self.action(key); return }
         self.st.borrow_mut().confirm = None;
         if !turn(key, &mut self.st.borrow_mut().settings, by) { return }
         self.save_settings();
@@ -1234,15 +1286,17 @@ fn turn(key: Key, s: &mut Settings, by: i32) -> bool {
     match key {
         Key::Language => s.language = cycle(&codes, &s.language, by),
         Key::Oled => s.oled = !s.oled,
+        Key::Contrast => s.contrast = !s.contrast,
+        Key::Zoom => s.zoom = cycle(settings::zooms(), &s.zoom, by),
         Key::Platforms => s.platforms = !s.platforms,
-        Key::Audio => s.audio = cycle(&settings::AUDIO, &s.audio, by),
-        Key::Audio2 => s.audio2 = cycle(&settings::AUDIO, &s.audio2, by),
+        Key::Audio => s.audio = cycle(&settings::audio(&s.language), &s.audio, by),
+        Key::Audio2 => s.audio2 = cycle(&settings::audio(&s.language), &s.audio2, by),
         Key::Only => s.sources.only_preferred = !s.sources.only_preferred,
         Key::MaxResolution => s.sources.max_resolution = cycle(&settings::RESOLUTIONS, &s.sources.max_resolution, by),
         Key::MaxSize => s.sources.max_size = cycle(&settings::SIZES, &s.sources.max_size, by),
         Key::Cached => s.sources.only_cached = !s.sources.only_cached,
         Key::Cam => s.sources.allow_cam = !s.sources.allow_cam,
-        Key::Subtitles => s.subtitles = cycle(&settings::AUDIO, &s.subtitles, by),
+        Key::Subtitles => s.subtitles = cycle(&settings::audio(&s.language), &s.subtitles, by),
         Key::SubtitleSize => s.subtitle_scale = cycle(&[60, 80, 100, 120, 140, 170, 200], &s.subtitle_scale, by),
         Key::SubtitleBox => s.subtitle_box = !s.subtitle_box,
         Key::AutoNext => s.auto_next = !s.auto_next,
@@ -1263,7 +1317,7 @@ fn from_progress(p: &Progress) -> Card {
 }
 
 /// Episodio que toca: el que está a medias, el siguiente al último visto o el primero.
-fn default_episode(store: &Store, profile: i64, m: &Meta) -> Option<usize> {
+pub fn default_episode(store: &Store, profile: i64, m: &Meta) -> Option<usize> {
     if m.videos.is_empty() || m.kind == "movie" { return None }
     let done = |i: &usize| store.progress(profile, &m.videos[*i].id).ok().flatten();
     let last = (0..m.videos.len()).rev().find(|i| done(i).is_some());

@@ -55,6 +55,8 @@ export component Rails inherits Rectangle {
     in property <bool> grid;
     property <length> head: root.grid ? 8px : 46px;
     callback leave-up();
+    // Lo elegido, para el lector de pantalla.
+    out property <string> spoken: rails.length == 0 ? "" : (root.grid ? "" : rails[root.sel-row].title + ": ") + rails[root.sel-row].items[root.sel-col].title + (rails[root.sel-row].items[root.sel-col].label != rails[root.sel-row].items[root.sel-col].title ? ", " + rails[root.sel-row].items[root.sel-col].label : "");
     property <length> step: Theme.card-w + Theme.gap;
     property <length> rail-h: Theme.card-h + (root.grid ? 52px : 104px);
     property <int> visible-cols: max(1, floor((root.width - Theme.gutter) / step));

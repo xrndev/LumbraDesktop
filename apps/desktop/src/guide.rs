@@ -36,7 +36,7 @@ impl App {
         {
             let s = &mut self.st.borrow_mut().settings;
             s.language = l.0.into();
-            s.audio = settings::native(l.0);
+            s.audio = settings::spoken(l.0);
             s.subtitles = s.audio;
         }
         self.save_settings();

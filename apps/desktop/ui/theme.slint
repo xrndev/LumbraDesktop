@@ -1,13 +1,15 @@
 export global Theme {
     in property <bool> oled;
-    out property <color> bg: oled ? #000000 : #0b0a0c;
-    out property <color> clear: oled ? #00000000 : #0b0a0c00;
-    out property <color> surface: oled ? #100e12 : #17151a;
-    out property <color> raised: #242027;
-    out property <color> text: #f6f1ec;
-    out property <color> muted: #a59c98;
-    out property <color> ember: #ff7a3d;
-    out property <color> gold: #ffb454;
+    // Más diferencia entre letras y fondo.
+    in property <bool> contrast;
+    out property <color> bg: oled || contrast ? #000000 : #0b0a0c;
+    out property <color> clear: oled || contrast ? #00000000 : #0b0a0c00;
+    out property <color> surface: contrast ? #1c1a20 : oled ? #100e12 : #17151a;
+    out property <color> raised: contrast ? #4a4252 : #242027;
+    out property <color> text: contrast ? #ffffff : #f6f1ec;
+    out property <color> muted: contrast ? #ece6e1 : #a59c98;
+    out property <color> ember: contrast ? #ff9a66 : #ff7a3d;
+    out property <color> gold: contrast ? #ffd07a : #ffb454;
     out property <color> on-accent: #1b0d06;
     out property <brush> accent: @linear-gradient(100deg, #ff5f3d 0%, #ffb454 100%);
     out property <duration> quick: 140ms;
@@ -54,5 +56,9 @@ export global Icons {
     out property <string> cloud: "M7 19 A5 5 0 0 1 6.4 9.04 A6.5 6.5 0 0 1 18.7 10.6 A4.3 4.3 0 0 1 18 19 Z";
     out property <string> sun: "M12 7 A5 5 0 1 0 12 17 A5 5 0 1 0 12 7 Z M11 1.5 L13 1.5 L13 5 L11 5 Z M11 19 L13 19 L13 22.5 L11 22.5 Z M1.5 11 L5 11 L5 13 L1.5 13 Z M19 11 L22.5 11 L22.5 13 L19 13 Z M4 5.4 L5.4 4 L7.8 6.4 L6.4 7.8 Z M16.2 17.6 L17.6 16.2 L20 18.6 L18.6 20 Z M18.6 4 L20 5.4 L17.6 7.8 L16.2 6.4 Z M6.4 16.2 L7.8 17.6 L5.4 20 L4 18.6 Z";
     out property <string> sound: "M3 9 L7 9 L12 4.5 L12 19.5 L7 15 L3 15 Z M14.5 8 A5 5 0 0 1 14.5 16 L14.5 13.8 A2.6 2.6 0 0 0 14.5 10.2 Z M14.5 3.8 A8.6 8.6 0 0 1 14.5 20.2 L14.5 18.1 A6.6 6.6 0 0 0 14.5 5.9 Z";
+    out property <string> calendar: "M7 2.5 L9 2.5 L9 5 L15 5 L15 2.5 L17 2.5 L17 5 L20.5 5 L20.5 20.5 L3.5 20.5 L3.5 5 L7 5 Z M5.5 10 L5.5 18.5 L18.5 18.5 L18.5 10 Z M7.5 12 L10.5 12 L10.5 15 L7.5 15 Z";
+    out property <string> chart: "M4 12 L8 12 L8 20 L4 20 Z M10 4 L14 4 L14 20 L10 20 Z M16 9 L20 9 L20 20 L16 20 Z";
+    out property <string> together: "M8.5 4 A3.5 3.5 0 1 0 8.5 11 A3.5 3.5 0 1 0 8.5 4 Z M16.5 5.5 A2.8 2.8 0 1 0 16.5 11.1 A2.8 2.8 0 1 0 16.5 5.5 Z M2 19.5 C2 15.5 4.7 13 8.5 13 C12.3 13 15 15.5 15 19.5 Z M16.5 19.5 L22 19.5 C22 15.3 19.6 12.8 16.2 13 C15.6 13 15.2 13.2 14.8 13.4 C16 15 16.6 17 16.5 19.5 Z";
+    out property <string> mic: "M12 2.5 A3.2 3.2 0 0 0 8.8 5.7 L8.8 11.3 A3.2 3.2 0 0 0 15.2 11.3 L15.2 5.7 A3.2 3.2 0 0 0 12 2.5 Z M5 10.5 L7 10.5 A5 5 0 0 0 17 10.5 L19 10.5 A7 7 0 0 1 13 17.4 L13 21.5 L11 21.5 L11 17.4 A7 7 0 0 1 5 10.5 Z";
     out property <string> bolt: "M13 2 L5 13.5 L11 13.5 L10 22 L19 9.5 L13 9.5 Z";
 }

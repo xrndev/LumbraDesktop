@@ -57,18 +57,18 @@ impl Preferences {
             // Con HDR10 de respaldo la fuente se ve bien sin Dolby Vision.
             || !self.allow_dolby_vision && r.hdr == [Hdr::DolbyVision]
             || self.max_size.zip(r.size).is_some_and(|(max, s)| s > max)
-            || self.only_preferred && known && !audio.iter().any(|l| self.languages.contains(l) || *l == Lang::EspanolSinConfirmar && self.wants_spanish())
+            || self.only_preferred && known && !audio.iter().any(|l| self.languages.contains(l) || self.near(*l))
             || known && audio.iter().filter(|l| **l != Lang::Multi).all(|l| self.blocked_languages.contains(l)))
     }
 
-    fn wants_spanish(&self) -> bool { self.languages.iter().any(|l| matches!(l, Lang::Castellano | Lang::Latino)) }
+    fn near(&self, l: Lang) -> bool { self.languages.iter().any(|w| l.may_be(*w)) }
 
-    /// 0 es el idioma preferido. "ES?" va detrás de los preferidos si se pide alguna variante de español.
+    /// 0 es el idioma preferido. El que no aclara la variante va detrás de los preferidos si puede ser uno de ellos.
     fn language_rank(&self, r: &Release) -> usize {
         let n = self.languages.len();
         r.languages.audio.iter().map(|l| match self.languages.iter().position(|p| p == l) {
             Some(i) => i,
-            None if *l == Lang::EspanolSinConfirmar && self.wants_spanish() => n,
+            None if self.near(*l) => n,
             None if *l == Lang::Multi => n + 1,
             None => n + 3,
         }).min().unwrap_or(n + 2)

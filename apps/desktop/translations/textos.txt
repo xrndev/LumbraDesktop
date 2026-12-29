@@ -15,7 +15,6 @@ Añade addons o plugins de fuentes, o cambia los filtros de arriba. | Agrega add
 Añadido correctamente | Agregado correctamente | Added successfully | Adicionado com sucesso | Ajouté | Aggiunto correttamente | Erfolgreich hinzugefügt
 Añadir | Agregar | Add | Adicionar | Ajouter | Aggiungi | Hinzufügen
 Biblioteca | = | Library | = | Bibliothèque | Libreria | Bibliothek
-Busca películas y series | = | Search movies and series | Buscar filmes e séries | Rechercher des films et séries | Cerca film e serie | Filme und Serien suchen
 Buscar | = | Search | = | Recherche | Cerca | Suche
 Cada perfil tiene su biblioteca, su historial y sus ajustes. | Cada perfil tiene su biblioteca, su historial y su configuración. | Each profile has its own library, history and settings. | Cada perfil tem sua biblioteca, seu histórico e suas configurações. | Chaque profil a sa bibliothèque, son historique et ses réglages. | Ogni profilo ha la sua libreria, la sua cronologia e le sue impostazioni. | Jedes Profil hat eigene Bibliothek, Verlauf und Einstellungen.
 Cerrar | = | Close | Fechar | Fermer | Chiudi | Schließen
@@ -142,9 +141,9 @@ Orden | = | Sort | Ordem | Tri | Ordine | Sortierung
 Más reciente | = | Newest | Mais recente | Plus récent | Più recente | Neueste
 Buscando la mejor fuente… | = | Finding the best source… | Procurando a melhor fonte… | Recherche de la meilleure source… | Cerco la fonte migliore… | Beste Quelle wird gesucht…
 Ninguna fuente lista confirma tu idioma. Elige tú. | = | No ready source confirms your language. Choose one yourself. | Nenhuma fonte pronta confirma o seu idioma. Escolha você. | Aucune source prête ne confirme votre langue. À vous de choisir. | Nessuna fonte pronta conferma la tua lingua. Scegli tu. | Keine bereite Quelle bestätigt deine Sprache. Bitte selbst wählen.
-Saltar cabecera | = | Skip intro | Pular abertura | Passer l'intro | Salta la sigla | Intro überspringen
+Saltar introducción | = | Skip intro | Pular abertura | Passer l'intro | Salta la sigla | Intro überspringen
 Saltar resumen | = | Skip recap | Pular resumo | Passer le résumé | Salta il riassunto | Rückblick überspringen
-Cabecera saltada | = | Intro skipped | Abertura pulada | Intro passée | Sigla saltata | Intro übersprungen
+Introducción saltada | = | Intro skipped | Abertura pulada | Intro passée | Sigla saltata | Intro übersprungen
 Mostrar botón | = | Show button | Mostrar botão | Afficher le bouton | Mostra pulsante | Schaltfläche anzeigen
 Automático | = | Automatic | Automático | Automatique | Automatico | Automatisch
 Retrasar subtítulos | = | Delay subtitles | Atrasar legendas | Retarder les sous-titres | Ritarda sottotitoli | Untertitel verzögern
@@ -185,7 +184,7 @@ Solo si está lista y en tu idioma confirmado. Si no, eliges tú. | = | Only if 
 Distinguir castellano y latino por la voz | = | Tell Spain and Latin American Spanish apart by voice | Distinguir espanhol da Espanha e latino pela voz | Distinguer l'espagnol d'Espagne et d'Amérique latine par la voix | Distingui spagnolo europeo e latino dalla voce | Spanisch aus Spanien und Lateinamerika an der Stimme erkennen
 Descarga 190 MB. Se usa solo si el archivo no lo aclara. | = | Downloads 190 MB. Used only when the file does not say. | Baixa 190 MB. Só é usado se o arquivo não esclarecer. | Télécharge 190 Mo. Utilisé seulement si le fichier ne le précise pas. | Scarica 190 MB. Si usa solo se il file non lo chiarisce. | Lädt 190 MB herunter. Nur genutzt, wenn die Datei es nicht angibt.
 Color de los subtítulos | = | Subtitle color | Cor das legendas | Couleur des sous-titres | Colore dei sottotitoli | Untertitelfarbe
-Saltar cabeceras y resúmenes | = | Skip intros and recaps | Pular aberturas e resumos | Passer les intros et résumés | Salta sigle e riassunti | Intros und Rückblicke überspringen
+Saltar introducciones y resúmenes | = | Skip intros and recaps | Pular aberturas e resumos | Passer les intros et résumés | Salta sigle e riassunti | Intros und Rückblicke überspringen
 Si el archivo no los marca, se consultan en TheIntroDB e IntroDB. | = | If the file does not mark them, TheIntroDB and IntroDB are consulted. | Se o arquivo não os marcar, consulta-se TheIntroDB e IntroDB. | Si le fichier ne les indique pas, TheIntroDB et IntroDB sont consultés. | Se il file non li indica, si consultano TheIntroDB e IntroDB. | Wenn die Datei sie nicht markiert, werden TheIntroDB und IntroDB abgefragt.
 Identificador de la aplicación | = | App ID | Identificador do aplicativo | Identifiant de l'application | ID dell'app | App-ID
 Créala gratis en trakt.tv/oauth/applications. | = | Create it for free at trakt.tv/oauth/applications. | Crie grátis em trakt.tv/oauth/applications. | Créez-la gratuitement sur trakt.tv/oauth/applications. | Creala gratis su trakt.tv/oauth/applications. | Kostenlos erstellen unter trakt.tv/oauth/applications.
@@ -351,3 +350,35 @@ Empezar | = | Start | Começar | Commencer | Inizia | Loslegen
 Ahora no | = | Not now | Agora não | Pas maintenant | Non ora | Nicht jetzt
 Ya tengo Lumbra en otro dispositivo | = | I already have Lumbra on another device | Já tenho o Lumbra em outro dispositivo | J'ai déjà Lumbra sur un autre appareil | Ho già Lumbra su un altro dispositivo | Ich habe Lumbra schon auf einem anderen Gerät
 Escribe el código | = | Type the code | Escreva o código | Saisissez le code | Scrivi il codice | Code eingeben
+Resumen saltado | = | Recap skipped | Resumo pulado | Résumé passé | Riassunto saltato | Rückblick übersprungen
+Próximos episodios | = | Upcoming episodes | Próximos episódios | Prochains épisodes | Prossimi episodi | Nächste Folgen
+Para ti | = | For you | Para você | Pour vous | Per te | Für dich
+Episodios | = | Episodes | Episódios | Épisodes | Episodi | Folgen
+Otra persona | = | Someone else | Outra pessoa | Une autre personne | Un'altra persona | Jemand anderes
+Os apetece a los dos | Les gusta a los dos | You both like these | Vocês dois querem ver | Vous avez tous les deux envie | Piacciono a entrambi | Darauf habt ihr beide Lust
+Tener siempre los siguientes | = | Always keep the next ones | Ter sempre os próximos | Toujours garder les suivants | Tieni sempre i prossimi | Nächste immer bereithalten
+Los tres episodios siguientes se descargarán solos y los vistos se borrarán | = | The next three episodes will download on their own and watched ones will be deleted | Os três próximos episódios serão baixados sozinhos e os vistos serão apagados | Les trois épisodes suivants se téléchargeront tout seuls et ceux déjà vus seront supprimés | I tre episodi successivi si scaricheranno da soli e quelli visti verranno eliminati | Die nächsten drei Folgen werden automatisch geladen und gesehene gelöscht
+Ya no se descargarán solos | = | They won't download on their own any more | Não serão mais baixados sozinhos | Ils ne se téléchargeront plus tout seuls | Non si scaricheranno più da soli | Sie werden nicht mehr automatisch geladen
+Filas del inicio | = | Home rows | Linhas do início | Rangées de l'accueil | Righe della home | Reihen der Startseite
+Ordena las filas y quita las que no uses. | = | Reorder the rows and remove the ones you don't use. | Ordene as linhas e tire as que não usa. | Réorganisez les rangées et retirez celles que vous n'utilisez pas. | Ordina le righe e togli quelle che non usi. | Reihen sortieren und nicht genutzte entfernen.
+Tamaño de letras y botones | = | Text and button size | Tamanho de letras e botões | Taille du texte et des boutons | Dimensione di testo e pulsanti | Größe von Text und Tasten
+Más contraste | = | Higher contrast | Mais contraste | Contraste renforcé | Più contrasto | Mehr Kontrast
+¿Qué vemos? | = | What shall we watch? | O que vamos ver? | On regarde quoi ? | Cosa guardiamo? | Was schauen wir?
+Cada uno marca lo que le apetece y Lumbra enseña en qué coincidís. ¿Con quién estás? | Cada uno marca lo que se le antoja y Lumbra muestra en qué coinciden. ¿Con quién estás? | Each of you marks what you fancy and Lumbra shows what you agree on. Who are you with? | Cada um marca o que quer ver e o Lumbra mostra onde vocês coincidem. Com quem você está? | Chacun choisit ce qui lui fait envie et Lumbra montre vos points communs. Avec qui êtes-vous ? | Ognuno segna ciò che gli va e Lumbra mostra dove siete d'accordo. Con chi sei? | Jeder markiert, worauf er Lust hat, und Lumbra zeigt, worin ihr übereinstimmt. Mit wem bist du da?
+Ahora le toca a: {}. Pásale el mando o el móvil. | Ahora le toca a: {}. Pásale el control o el celular. | Now it's the turn of: {}. Hand over the remote or the phone. | Agora é a vez de: {}. Passe o controle ou o celular. | C'est au tour de : {}. Passez la télécommande ou le téléphone. | Ora tocca a: {}. Passa il telecomando o il telefono. | Jetzt ist dran: {}. Gib die Fernbedienung oder das Handy weiter.
+Esta vez no habéis coincidido en nada. | Esta vez no coincidieron en nada. | No match this time. | Desta vez vocês não coincidiram em nada. | Aucun point commun cette fois. | Questa volta non siete d'accordo su nulla. | Diesmal gab es keine Übereinstimmung.
+Otra ronda | = | Another round | Outra rodada | Encore un tour | Un altro giro | Noch eine Runde
+Paso | = | Pass | Passo | Je passe | Passo | Nein danke
+Me apetece | Se me antoja | I fancy it | Quero ver | Ça me tente | Mi va | Darauf hab ich Lust
+Tu año | = | Your year | Seu ano | Votre année | Il tuo anno | Dein Jahr
+Año anterior | = | Previous year | Ano anterior | Année précédente | Anno precedente | Voriges Jahr
+Año siguiente | = | Next year | Ano seguinte | Année suivante | Anno successivo | Nächstes Jahr
+Aún no hay nada de este año. Aquí se sumará lo que veas en este perfil. | = | Nothing for this year yet. What you watch on this profile will add up here. | Ainda não há nada deste ano. Aqui somará o que você vir neste perfil. | Rien pour cette année. Ce que vous regardez avec ce profil s'ajoutera ici. | Ancora niente per quest'anno. Qui si sommerà ciò che guardi con questo profilo. | Für dieses Jahr gibt es noch nichts. Hier sammelt sich, was du mit diesem Profil schaust.
+Tiempo | = | Time | Tempo | Temps | Tempo | Zeit
+Tu mes con más tiempo: {} | = | Your busiest month: {} | Seu mês com mais tempo: {} | Votre mois le plus chargé : {} | Il tuo mese più intenso: {} | Dein stärkster Monat: {}
+Lo que más has visto | Lo que más viste | What you watched most | O que você mais viu | Ce que vous avez le plus regardé | Quello che hai visto di più | Am meisten gesehen
+Tus géneros | = | Your genres | Seus gêneros | Vos genres | I tuoi generi | Deine Genres
+Calendario | = | Calendar | Calendário | Calendrier | = | Kalender
+Ninguna de tus series tiene episodios anunciados. Aparecerán aquí las que guardes o empieces. | = | None of your series has announced episodes. The ones you save or start will appear here. | Nenhuma das suas séries tem episódios anunciados. Aqui aparecerão as que você salvar ou começar. | Aucune de vos séries n'a d'épisode annoncé. Celles que vous enregistrez ou commencez apparaîtront ici. | Nessuna delle tue serie ha episodi annunciati. Qui appariranno quelle che salvi o inizi. | Keine deiner Serien hat angekündigte Folgen. Gespeicherte oder begonnene erscheinen hier.
+Título, actor, director o género | = | Title, actor, director or genre | Título, ator, diretor ou gênero | Titre, acteur, réalisateur ou genre | Titolo, attore, regista o genere | Titel, Schauspieler, Regie oder Genre
+Buscar con la voz | = | Search by voice | Buscar por voz | Recherche vocale | Cerca con la voce | Sprachsuche

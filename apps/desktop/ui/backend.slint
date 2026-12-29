@@ -1,4 +1,4 @@
-export enum Page { home, search, library, addons, settings, details, sources, player, profiles, browse, downloads, more }
+export enum Page { home, search, library, addons, settings, details, sources, player, profiles, browse, downloads, more, calendar }
 
 export struct Poster { id: string, title: string, label: string, year: string, image: image, progress: float }
 // `first`: primera carátula a la vista si la fila se ha desplazado con el ratón.
@@ -12,6 +12,7 @@ export struct Detail {
 export struct Action { id: string, name: string, active: bool }
 // state: 0 en espera, 1 lista, 2 descargando
 export struct DownloadRow { title: string, detail: string, progress: float, state: int }
+export struct Bar { name: string, share: float, percent: string }
 export struct Tag { text: string, tone: int }
 export struct ListRow { id: int, name: string, count: int, has: bool }
 export struct Source { title: string, debrid: string, origin: string, tracker: string, resolution: string, tags: [Tag], size: string, seeders: string, cached: int }
@@ -33,6 +34,11 @@ export global Ui {
     in property <bool> mobile;
     // Móvil o tableta: pantallas para el dedo.
     in property <bool> touch;
+    // Aumento de la interfaz: 1 es el tamaño normal.
+    in property <float> zoom: 1;
+    // Hay micrófono con el que dictar una búsqueda.
+    in property <bool> can-listen;
+    callback listen();
     // Abre una sección a la que se vuelve con Atrás.
     callback enter(Page);
     // Gira la pantalla del reproductor: de lado o en vertical.
@@ -53,6 +59,11 @@ export global Catalog {
     in property <[Rail]> home;
     in property <[Rail]> search;
     in property <[Rail]> library;
+    in property <[Rail]> calendar;
+    in property <bool> calendar-loading;
+    in-out property <length> calendar-pos;
+    // Búsqueda dictada: la pantalla la escribe en su campo.
+    in-out property <string> heard;
     in-out property <int> home-row;
     in-out property <int> home-col;
     in property <image> hero;
@@ -107,13 +118,50 @@ export global CardMenu {
     callback pick(string);
 }
 
-// Plataformas del inicio.
+// Plataformas del inicio o, con `home`, sus filas.
 export global Services {
     in-out property <bool> open;
+    in-out property <bool> home;
     in property <[ListRow]> rows;
     callback toggle(int);
     callback shift(int, int);
     callback done();
+}
+
+// Elegir entre dos. Pasos: 0 con quién, 1 votar, 2 cambio de turno, 3 sin coincidencias.
+export global Choose {
+    in-out property <bool> open;
+    in property <int> step;
+    in property <bool> loading;
+    in property <[string]> people;
+    in property <string> who;
+    in property <int> index;
+    in property <int> total;
+    in property <string> title;
+    in property <string> year;
+    in property <string> overview;
+    in property <image> image;
+    callback show();
+    callback with(int);
+    callback vote(bool);
+    callback turn();
+    callback again();
+}
+
+// Resumen del año del perfil. `month` vacío: no hay nada.
+export global Summary {
+    in-out property <bool> open;
+    in-out property <int> year;
+    in property <bool> can-next;
+    in-out property <string> hours;
+    in-out property <int> films;
+    in-out property <int> episodes;
+    in property <string> month;
+    in-out property <[Poster]> titles;
+    in-out property <[Bar]> genres;
+    // 0 el de ahora, -1 el anterior y 1 el siguiente.
+    callback show(int);
+    callback share();
 }
 
 export global Downloads {
@@ -354,6 +402,18 @@ export global Str {
     out property <string> set-platforms: @tr("Plataformas en el inicio");
     out property <string> set-platforms-help: @tr("Catálogos de JustWatch, según tu país.");
     out property <string> new-episodes: @tr("Episodios nuevos");
+    out property <string> soon: @tr("Próximos episodios");
+    out property <string> foryou: @tr("Para ti");
+    out property <string> episodes: @tr("Episodios");
+    out property <string> someone: @tr("Otra persona");
+    out property <string> agreed: @tr("Os apetece a los dos");
+    out property <string> auto-download: @tr("Tener siempre los siguientes");
+    out property <string> auto-on: @tr("Los tres episodios siguientes se descargarán solos y los vistos se borrarán");
+    out property <string> auto-off: @tr("Ya no se descargarán solos");
+    out property <string> set-rows: @tr("Filas del inicio");
+    out property <string> set-rows-help: @tr("Ordena las filas y quita las que no uses.");
+    out property <string> set-zoom: @tr("Tamaño de letras y botones");
+    out property <string> set-contrast: @tr("Más contraste");
     out property <string> explore: @tr("Explorar");
     out property <string> platform: @tr("Plataforma");
     out property <string> kind: @tr("Tipo");
@@ -365,9 +425,10 @@ export global Str {
     out property <string> sure: @tr("¿Seguro?");
     out property <string> searching: @tr("Buscando la mejor fuente…");
     out property <string> unsure: @tr("Ninguna fuente lista confirma tu idioma. Elige tú.");
-    out property <string> skip-intro: @tr("Saltar cabecera");
+    out property <string> skip-intro: @tr("Saltar introducción");
     out property <string> skip-recap: @tr("Saltar resumen");
-    out property <string> skipped: @tr("Cabecera saltada");
+    out property <string> skipped: @tr("Introducción saltada");
+    out property <string> skipped-recap: @tr("Resumen saltado");
     out property <string> skip-ask: @tr("Mostrar botón");
     out property <string> skip-auto: @tr("Automático");
     out property <string> sub-later: @tr("Retrasar subtítulos");
@@ -444,7 +505,7 @@ export global Str {
     out property <string> set-voice: @tr("Distinguir castellano y latino por la voz");
     out property <string> set-voice-help: @tr("Descarga 190 MB. Se usa solo si el archivo no lo aclara.");
     out property <string> set-sub-color: @tr("Color de los subtítulos");
-    out property <string> set-skip: @tr("Saltar cabeceras y resúmenes");
+    out property <string> set-skip: @tr("Saltar introducciones y resúmenes");
     out property <string> set-skip-help: @tr("Si el archivo no los marca, se consultan en TheIntroDB e IntroDB.");
     out property <string> set-trakt-id: @tr("Identificador de la aplicación");
     out property <string> set-trakt-help: @tr("Créala gratis en trakt.tv/oauth/applications.");

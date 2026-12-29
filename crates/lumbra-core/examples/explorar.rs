@@ -10,5 +10,5 @@ async fn main() {
         match platforms::browse(&c, &f, "ES", "es", None).await { Ok((v, n)) => println!("{name}: {} más={} {:?}", v.len(), n.is_some(), v.iter().take(6).map(|m| (&m.name, &m.release_info, &m.imdb_rating)).collect::<Vec<_>>()), Err(e) => println!("{name}: {e}") }
     }
     println!("{:?}", news::fetch(&c, &["tt11198330".into(), "tt9288030".into()]).await.map(|v| v.into_iter().take(3).collect::<Vec<_>>()));
-    println!("{:?}", skip::fetch(&c, "tt0944947", Some(1399), 1, 1).await);
+    println!("{:?}", skip::fetch(&c, "tt0944947", Some(1399), 1, 1, 3600.0).await);
 }

@@ -8,8 +8,9 @@ Etapa actual: escritorio Windows terminado; Android y Fire TV empezados.
 - `crates/lumbra-core`: lógica sin interfaz.
 - `crates/lumbra-mpv`: envoltorio de libmpv.
 - `apps/desktop`: aplicación completa, también para Android. `ui/` son las pantallas (`touch.slint` y `touchplayer.slint` para móviles; el resto, escritorio y teles) y `src/` el estado.
+- `apps/desktop/src/discover.rs`: orden del inicio, recomendaciones, calendario, búsqueda por persona, «¿Qué vemos?», resumen del año y descargas automáticas. Una fila nueva del inicio se añade en `App::all_feeds`.
 - `apps/server`: cuentas y sincronización (axum y SQLite); se despliega con su `Dockerfile` y `compose.yml`.
-- `apps/android`: arranque en Android y, en `java/`, lo poco que exige Java (ventana flotante, brillo, volumen, controles externos, lector de QR y los servicios de descargas y de avisos, cada uno en su proceso). Se llama desde `device.rs`.
+- `apps/android`: arranque en Android y, en `java/`, lo poco que exige Java (ventana flotante, brillo, volumen, controles externos, lector de QR, dictado y los servicios de descargas y de avisos, cada uno en su proceso). Se llama desde `device.rs`.
 - `web/`: página de presentación, un solo HTML. Precios y enlaces están en `CONFIG`; los títulos y carteles son inventados.
 - `scripts/slint-gestos.patch`: arreglo de Slint que solo aplica `android.sh`, para que deslizar una fila no mueva la página. Rehacerlo al cambiar de versión de Slint.
 - `tools/addon-prueba`: addon local con fuentes inventadas y tele DLNA simulada (`tele.mjs`). `FALLA=2` y `CORTA=2` estropean esas fuentes.
@@ -23,7 +24,8 @@ Etapa actual: escritorio Windows terminado; Android y Fire TV empezados.
 
 ## Reglas
 - Nada de red ni disco lento en el hilo de la interfaz.
-- Castellano y latino no se mezclan ni se adivinan.
+- La aplicación es para cualquier idioma y país: nada se da por hecho en español. Castellano y latino no se mezclan ni se adivinan.
+- No leer ni cambiar `st` dentro de un `if let` que lo tenga prestado: cierra la app.
 - Biblioteca, historial y ajustes son de cada perfil; addons y claves debrid se comparten.
 - Un addon o plugin nunca abre ficheros locales: solo `begin` desde descargas o la línea de órdenes.
 - Los fallos se escriben con `note!`, no con `eprintln!`: así llegan al informe de errores, que pasa por `report::redact`.

@@ -33,16 +33,21 @@ pub struct Settings {
     pub external_player: String,
     pub volume: f32,
     pub sources: Preferences,
+    /// Filas del inicio en el orden del usuario, y las que ha quitado.
+    pub home_order: Vec<String>, pub home_hidden: Vec<String>,
+    /// Tamaño de la interfaz, en tanto por ciento.
+    pub zoom: u32,
+    pub contrast: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
         let language = system_language(&sys_locale::get_locale().unwrap_or_default());
-        let audio = native(language);
+        let audio = spoken(language);
         Self {
-            language: language.into(), oled: false, platforms: true, services: platforms::DEFAULT.map(Into::into).into(),
+            language: language.into(), oled: false, platforms: true, services: platforms::defaults(&region(language).0),
             auto_source: true, skip: Skip::Ask, subtitle_color: COLORS[0].into(), audio, audio2: None, subtitles: audio,
             subtitle_scale: 100, subtitle_box: false, auto_next: true, fit: Default::default(), external_player: String::new(), volume: 100.0,
-            sources: Preferences::default(),
+            sources: Preferences::default(), home_order: vec![], home_hidden: vec![], zoom: 100, contrast: false,
         }
     }
 }
@@ -57,12 +62,18 @@ pub const LANGUAGES: [(&str, &str, &str); 7] = [
     ("es", "Español (España)", "es-ES"), ("es_419", "Español (Latinoamérica)", "es-MX"), ("en", "English", "en-US"),
     ("pt", "Português", "pt-BR"), ("fr", "Français", "fr-FR"), ("it", "Italiano", "it-IT"), ("de", "Deutsch", "de-DE"),
 ];
-pub const AUDIO: [Option<Lang>; 10] = [
-    None, Some(Lang::Castellano), Some(Lang::Latino), Some(Lang::English), Some(Lang::Portuguese), Some(Lang::Brazilian),
-    Some(Lang::French), Some(Lang::Italian), Some(Lang::German), Some(Lang::Japanese),
-];
+/// Idiomas de audio y subtítulos para elegir: primero el del usuario y el inglés.
+pub fn audio(language: &str) -> Vec<Option<Lang>> {
+    let mut v = vec![None, native(language), Some(Lang::English)];
+    v.extend(Lang::all().map(Some));
+    let mut seen = std::collections::HashSet::new();
+    v.retain(|l| seen.insert(*l));
+    v
+}
 pub const COLORS: [&str; 4] = ["#FFFFFF", "#FFE45C", "#7FE3FF", "#BDBDBD"];
 pub const RESOLUTIONS: [Resolution; 3] = [Resolution::P720, Resolution::P1080, Resolution::P2160];
+/// En un móvil más grande no cabe.
+pub fn zooms() -> &'static [u32] { if crate::device::touch() { &[100, 115, 130] } else { &[100, 115, 130, 150] } }
 pub const SIZES: [Option<u64>; 6] = [None, Some(2 << 30), Some(5 << 30), Some(10 << 30), Some(20 << 30), Some(50 << 30)];
 
 fn system_language(locale: &str) -> &'static str {
@@ -78,10 +89,19 @@ pub fn native(language: &str) -> Option<Lang> {
     Some(match language { "es" => Lang::Castellano, "es_419" => Lang::Latino, "pt" => Lang::Brazilian, "fr" => Lang::French, "it" => Lang::Italian, "de" => Lang::German, _ => Lang::English })
 }
 
+/// Idioma en el que verá las cosas quien usa la aplicación en `language`. Si la aplicación aún no está
+/// traducida al idioma del sistema, el audio y los subtítulos sí pueden estar en él.
+pub fn spoken(language: &str) -> Option<Lang> { spoken_in(language, &sys_locale::get_locale().unwrap_or_default()) }
+fn spoken_in(language: &str, locale: &str) -> Option<Lang> {
+    let base = locale.split(['-', '_']).next().unwrap_or("").to_lowercase();
+    let own = Lang::from_iso(&base).filter(|_| system_language(locale) == language && !matches!(base.as_str(), "pt" | "ca" | "gl" | "eu"));
+    own.or_else(|| native(language))
+}
+
 /// País del sistema e idioma de las fichas de las plataformas.
 pub fn region(language: &str) -> (String, &'static str) {
     let locale = sys_locale::get_locale().unwrap_or_default();
-    let country = locale.split(['-', '_']).skip(1).find(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_alphabetic())).unwrap_or("ES").to_uppercase();
+    let country = locale.split(['-', '_']).skip(1).find(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_alphabetic())).unwrap_or(if language.starts_with("es") { "ES" } else { "US" }).to_uppercase();
     (country, match language { "pt" => "pt", "fr" => "fr", "it" => "it", "de" => "de", l if l.starts_with("es") => "es", _ => "en" })
 }
 
@@ -97,7 +117,7 @@ pub fn cycle<T: PartialEq + Clone>(options: &[T], current: &T, by: i32) -> T {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Key {
     Group, Language, Oled, Platforms, Services, Update, AutoSource, Voice, Skip, SubtitleColor, Backup, Restore, Give, Take, Trakt, TraktId, TraktSecret, Audio, Audio2, Only, MaxResolution, MaxSize, Cam, Cached,
-    Subtitles, SubtitleSize, SubtitleBox, AutoNext, External, Folder, Donate, Debrid(Service), Tmdb, Account, Password, Logout, Delete, Wifi, Clean, Notices, Guide, Report,
+    Subtitles, SubtitleSize, SubtitleBox, AutoNext, External, Folder, Donate, Debrid(Service), Tmdb, Account, Password, Logout, Delete, Wifi, Clean, Notices, Guide, Report, Rows, Zoom, Contrast,
 }
 
 /// Página de donaciones, fijada al compilar.
@@ -147,6 +167,9 @@ mod tests {
     #[test]
     fn languages_and_cycle() {
         assert_eq!([system_language("es-ES"), system_language("es_MX"), system_language("es"), system_language("ja-JP")], ["es", "es_419", "es", "en"]);
+        assert_eq!([spoken_in("en", "ja-JP"), spoken_in("en", "pl_PL"), spoken_in("es", "es-ES"), spoken_in("es", "ca-ES"), spoken_in("pt", "pt-BR"), spoken_in("fr", "ja-JP")],
+            [Lang::Japanese, Lang::Polish, Lang::Castellano, Lang::Castellano, Lang::Brazilian, Lang::French].map(Some));
+        assert_eq!(audio("de")[..4], [None, Some(Lang::German), Some(Lang::English), Some(Lang::Castellano)]);
         assert_eq!((cycle(&[1, 2, 3], &1, -1), cycle(&[1, 2, 3], &3, 1)), (3, 1));
         // Un ajuste antiguo o incompleto conserva lo que se entienda.
         let s: Settings = serde_json::from_str(r#"{"oled":true}"#).unwrap();

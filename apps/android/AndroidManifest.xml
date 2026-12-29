@@ -19,6 +19,8 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+    <!-- Para saber si hay con qué dictar una búsqueda. -->
+    <queries><intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent></queries>
     <!-- Los addons de Stremio y los servidores propios pueden no tener https. -->
     <application android:label="Lumbra" android:icon="@drawable/icon" android:banner="@drawable/icon" android:hasCode="true"
         android:usesCleartextTraffic="true" android:allowBackup="false" android:extractNativeLibs="true" android:theme="@style/Lumbra">
@@ -32,6 +34,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".Escaner" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".Voz" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service android:name=".Descargas" android:exported="false" android:process=":fondo" android:stopWithTask="false" android:foregroundServiceType="dataSync" />
         <service android:name=".Avisos" android:exported="false" android:process=":avisos" android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>

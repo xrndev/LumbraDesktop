@@ -12,9 +12,11 @@ pub fn from_chapters(chapters: &[(String, f64)], duration: f64) -> Vec<Segment> 
     let kind = |t: &str| {
         let t = t.trim().to_lowercase();
         let any = |w: &[&str]| w.iter().any(|w| t == *w || t.starts_with(&format!("{w} ")) || t.ends_with(&format!(" {w}")));
-        if any(&["recap", "previously", "resumen"]) { Some(Kind::Recap) }
-        else if any(&["intro", "opening", "op", "cabecera", "opening credits", "title sequence", "main titles"]) { Some(Kind::Intro) }
-        else if any(&["credits", "end credits", "ending", "ed", "outro", "créditos", "closing credits"]) { Some(Kind::Credits) }
+        // Antes que la cabecera: "Générique de fin" también empieza por "générique".
+        if any(&["générique de fin"]) { return Some(Kind::Credits) }
+        if any(&["recap", "previously", "resumen", "anteriormente", "résumé", "rückblick", "riassunto", "resumo"]) { Some(Kind::Recap) }
+        else if any(&["intro", "opening", "op", "cabecera", "introducción", "introduction", "opening credits", "générique", "vorspann", "sigla", "abertura", "title sequence", "main titles"]) { Some(Kind::Intro) }
+        else if any(&["credits", "end credits", "ending", "ed", "outro", "créditos", "closing credits", "abspann", "titoli di coda"]) { Some(Kind::Credits) }
         else { None }
     };
     let found = chapters.iter().enumerate().filter_map(|(i, (t, start))| {
@@ -36,11 +38,18 @@ pub fn sane(found: Vec<Segment>, duration: f64) -> Vec<Segment> {
     }).collect()
 }
 
-/// Tiempos de un episodio en TheIntroDB y, si no lo tiene, en IntroDB.
-pub async fn fetch(client: &reqwest::Client, imdb: &str, tmdb: Option<u64>, season: u32, episode: u32) -> Result<Vec<Segment>> {
-    fetch_at(client, "https://api.theintrodb.org/v2/media", "https://api.introdb.app/segments", imdb, tmdb, season, episode).await
+/// Añade a `found` los tipos de tramo que le falten.
+pub fn complete(mut found: Vec<Segment>, more: Vec<Segment>) -> Vec<Segment> {
+    let missing: Vec<Segment> = more.into_iter().filter(|m| !found.iter().any(|f| f.kind == m.kind)).collect();
+    found.extend(missing);
+    found
 }
-async fn fetch_at(client: &reqwest::Client, first: &str, second: &str, imdb: &str, tmdb: Option<u64>, season: u32, episode: u32) -> Result<Vec<Segment>> {
+
+/// Tiempos de un episodio en TheIntroDB, completados con los de IntroDB: a menudo cada una tiene solo una parte.
+pub async fn fetch(client: &reqwest::Client, imdb: &str, tmdb: Option<u64>, season: u32, episode: u32, duration: f64) -> Result<Vec<Segment>> {
+    fetch_at(client, "https://api.theintrodb.org/v2/media", "https://api.introdb.app/segments", imdb, tmdb, (season, episode), duration).await
+}
+async fn fetch_at(client: &reqwest::Client, first: &str, second: &str, imdb: &str, tmdb: Option<u64>, (season, episode): (u32, u32), duration: f64) -> Result<Vec<Segment>> {
     let get = async |url: &str, key: &str, id: String| -> Result<Value> {
         let r = client.get(url).query(&[(key, id), ("season", season.to_string()), ("episode", episode.to_string())]).send().await?;
         if !r.status().is_success() { return Err(Error::Status(r.status().as_u16())) }
@@ -60,12 +69,13 @@ async fn fetch_at(client: &reqwest::Client, first: &str, second: &str, imdb: &st
         }
         out
     };
-    if let Some(id) = tmdb && let Ok(v) = get(first, "tmdb_id", id.to_string()).await {
-        let found = read(&v);
-        if !found.is_empty() { return Ok(found) }
-    }
-    if !imdb.starts_with("tt") { return Ok(vec![]) }
-    match get(second, "imdb_id", imdb.into()).await { Ok(v) => Ok(read(&v)), Err(Error::Status(404)) => Ok(vec![]), Err(e) => Err(e) }
+    let one = async { match tmdb { Some(id) => get(first, "tmdb_id", id.to_string()).await.map(|v| read(&v)), None => Ok(vec![]) } };
+    let two = async { if imdb.starts_with("tt") { get(second, "imdb_id", imdb.into()).await.map(|v| read(&v)) } else { Ok(vec![]) } };
+    let (one, two) = futures_util::future::join(one, two).await;
+    // Se limpian antes de juntarlos: un tramo vacío no debe tapar el bueno de la otra.
+    let clean = |r: &Result<Vec<Segment>>| sane(r.as_ref().cloned().unwrap_or_default(), duration);
+    let found = complete(clean(&one), clean(&two));
+    match two { Err(e) if found.is_empty() && !matches!(e, Error::Status(404)) => Err(e), _ => Ok(found) }
 }
 
 #[cfg(test)]
@@ -80,14 +90,22 @@ mod tests {
         assert!(from_chapters(&[c("Operación", 0.0), c("Intro", 60.0)], 700.0).is_empty());
     }
     #[tokio::test]
+    async fn joins_both() {
+        // La primera manda un resumen vacío y créditos al principio, que no valen; la segunda tiene los buenos.
+        let (a, _) = http::mock::serve(|_, _| (200, r#"{"intro":[{"start_ms":90000,"end_ms":150000}],"recap":[{"start_ms":0,"end_ms":0}],"credits":[{"start_ms":0,"end_ms":null}]}"#.into())).await;
+        let (b, _) = http::mock::serve(|_, _| (200, r#"{"intro":{"start_ms":1000,"end_ms":9000},"recap":{"start_ms":2000,"end_ms":80000}}"#.into())).await;
+        let got = fetch_at(&http::client().unwrap(), &a, &b, "tt1", Some(5), (1, 2), 3000.0).await.unwrap();
+        assert_eq!(got, [Segment { kind: Kind::Intro, start: 90.0, end: 150.0 }, Segment { kind: Kind::Recap, start: 2.0, end: 80.0 }]);
+    }
+    #[tokio::test]
     async fn falls_back() {
         let (a, _) = http::mock::serve(|_, _| (404, "{}".into())).await;
         let (b, log) = http::mock::serve(|_, _| (200, r#"{"intro":null,"outro":{"start_ms":3631500,"end_ms":3699500}}"#.into())).await;
         let c = http::client().unwrap();
-        assert_eq!(fetch_at(&c, &a, &b, "tt1", Some(5), 1, 2).await.unwrap(), [Segment { kind: Kind::Credits, start: 3631.5, end: 3699.5 }]);
+        assert_eq!(fetch_at(&c, &a, &b, "tt1", Some(5), (1, 2), 0.0).await.unwrap(), [Segment { kind: Kind::Credits, start: 3631.5, end: 3699.5 }]);
         assert!(log.lock().unwrap()[0].contains("imdb_id=tt1&season=1&episode=2"));
         let (a, _) = http::mock::serve(|_, _| (200, r#"{"intro":[{"start_ms":null,"end_ms":90000}],"credits":[{"start_ms":3630210,"end_ms":null}]}"#.into())).await;
-        let got = sane(fetch_at(&c, &a, &b, "tt1", Some(5), 1, 2).await.unwrap(), 3700.0);
+        let got = fetch_at(&c, &a, &b, "tt1", Some(5), (1, 2), 3700.0).await.unwrap();
         assert_eq!(got.iter().map(|s| (s.start, s.end)).collect::<Vec<_>>(), [(0.0, 90.0), (3630.21, 3700.0)]);
     }
 }

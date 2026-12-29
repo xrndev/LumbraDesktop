@@ -4,6 +4,8 @@ pub mod report;
 mod account;
 mod app;
 mod browse;
+mod dates;
+mod discover;
 mod extra;
 mod files;
 mod fit;
@@ -42,6 +44,7 @@ pub fn run(target: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
     let ui = AppWindow::new()?;
     ui.global::<Ui>().set_mobile(cfg!(target_os = "android"));
     ui.global::<Ui>().set_touch(device::touch());
+    ui.global::<Ui>().set_can_listen(device::can_listen());
     let app = app::App::start(ui.clone_strong(), runtime.handle().clone())?;
 
     let renderer: Rc<RefCell<Option<Renderer>>> = Rc::default();
@@ -53,6 +56,7 @@ pub fn run(target: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
             RenderingState::RenderingSetup => if let GraphicsAPI::NativeOpenGL { get_proc_address } = api { guion::setup(get_proc_address) },
             RenderingState::BeforeRendering => {
                 let (Some(ui), Some(app)) = (weak.upgrade(), app.upgrade()) else { return };
+                if !app.zoom_held() { slint::Timer::single_shot(std::time::Duration::ZERO, || app::with(|a| a.apply_zoom())) }
                 let playing = ui.global::<Ui>().get_page() == Page::Player;
                 if playing && renderer.borrow().is_none() && app.waiting.borrow().is_some() && let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
                     let redraw = weak.clone();

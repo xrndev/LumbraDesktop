@@ -120,6 +120,7 @@ impl App {
     pub fn action(self: &Rc<Self>, key: Key) {
         match key {
             Key::Services => { self.show_services(); self.ui.global::<Services>().set_open(true) }
+            Key::Rows => { self.show_rows(); self.ui.global::<Services>().set_open(true) }
             Key::Backup => self.save_backup(),
             Key::Give => self.give_copy(),
             Key::Take => self.open_take(),

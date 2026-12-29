@@ -2,23 +2,26 @@ import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Button, RoundButton, Chip, Badge, Field, Spinner } from "widgets.slint";
 import { Rails } from "rails.slint";
-import { Page, Poster, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, CardMenu, Source, SettingRow, Downloads, Pair, Report, Welcome } from "backend.slint";
+import { Page, Poster, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, CardMenu, Source, SettingRow, Downloads, Pair, Report, Welcome, Choose, Summary } from "backend.slint";
 
 // Base de cada pantalla: recupera el foco del teclado al volver del menú lateral.
 component Screen inherits Rectangle {
     in property <bool> nav: Ui.nav;
     in property <bool> grab-on-open: true;
     callback key(string) -> bool;
+    // Lo que dice el lector de pantalla al moverse.
+    in property <string> spoken;
     public function grab() { scope.focus(); }
     background: Theme.bg;
     callback entered();
     // Al cerrar el panel de listas el foco vuelve a la pantalla.
-    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || Account.open || CardMenu.open || Pair.open || Report.open || Welcome.open;
+    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || Account.open || CardMenu.open || Pair.open || Report.open || Welcome.open || Choose.open || Summary.open;
     changed covered => { if (!self.covered && !Ui.nav) { scope.focus(); } }
     changed nav => { if (!self.nav) { if (root.grab-on-open) { scope.focus(); } else { root.entered(); } } }
     init => { if (!Ui.nav && root.grab-on-open) { scope.focus(); } }
     scope := FocusScope {
         width: 0px; height: 0px;
+        accessible-role: groupbox; accessible-label: root.spoken; accessible-live-region: polite;
         key-pressed(e) => {
             if (root.key(e.text)) { return accept; }
             if (e.text == Key.Escape || e.text == Key.Backspace || e.text == Key.Back) { Ui.back(); return accept; }
@@ -29,6 +32,7 @@ component Screen inherits Rectangle {
 }
 
 export component HomePage inherits Screen {
+    spoken: rails.spoken;
     property <Poster> current: Catalog.home[Catalog.home-row].items[Catalog.home-col];
     // Móvil tumbado: sin sinopsis, para que quepan las carátulas.
     property <bool> low: root.height < 480px;
@@ -55,6 +59,7 @@ export component HomePage inherits Screen {
 }
 
 export component BrowsePage inherits Screen {
+    spoken: (root.zone == 0 || Browse.grid.length == 0) && Browse.chips.length > 0 ? Browse.chips[root.chip] : rails.spoken;
     // 0 filtros, 1 cuadrícula
     property <int> zone: 1; property <int> chip;
     property <bool> reset: Browse.reset;
@@ -84,19 +89,34 @@ export component BrowsePage inherits Screen {
 }
 
 export component SearchPage inherits Screen {
+    spoken: rails.spoken;
+    property <string> heard: Catalog.heard;
+    changed heard => { take-heard(); }
+    function take-heard() { if (Catalog.heard != "") { field.text = Catalog.heard; Catalog.heard = ""; root.grab(); } }
     grab-on-open: false;
     property <bool> typing: field.active;
     property <int> sel-row; property <int> sel-col;
-    key(t) => { return rails.key(t); }
-    init => { field.take(); }
+    key(t) => {
+        if (root.at-mic) {
+            if (t == Key.Return) { Ui.listen(); return true; }
+            root.at-mic = false;
+            if (t == Key.DownArrow || t == Key.LeftArrow || t == Key.RightArrow) { field.take(); return true; }
+            return false;
+        }
+        return rails.key(t);
+    }
+    init => { field.take(); take-heard(); }
     entered => { field.take(); }
+    if Ui.can-listen: RoundButton { x: field.x + field.width + 12px; y: 37px; icon: Icons.mic; label: @tr("Buscar con la voz"); focused: root.at-mic; clicked => { Ui.listen(); } }
+    // En una tele, arriba desde el campo lleva al micrófono.
+    property <bool> at-mic;
     field := Field {
-        x: Theme.gutter; y: 36px; width: min(720px, parent.width - 2 * Theme.gutter);
-        placeholder: @tr("Busca películas y series");
+        x: Theme.gutter; y: 36px; width: min(720px, parent.width - 2 * Theme.gutter - (Ui.can-listen ? 60px : 0px));
+        placeholder: @tr("Título, actor, director o género");
         text: Catalog.query;
         edited(t) => { root.sel-row = 0; root.sel-col = 0; Catalog.find(t); }
         accepted(t) => { Catalog.find(t); if (Catalog.search.length > 0) { root.grab(); } }
-        leave(down) => { if (down && Catalog.search.length > 0) { root.grab(); } else if (!down) { Ui.back(); } }
+        leave(down) => { if (down && Catalog.search.length > 0) { root.grab(); } else if (!down) { if (Ui.can-listen) { root.at-mic = true; root.grab(); } else { Ui.back(); } } }
     }
     rails := Rails {
         y: 112px; height: parent.height - self.y; page: Page.search; rails: Catalog.search; sel-row <=> root.sel-row; sel-col <=> root.sel-col;
@@ -108,12 +128,18 @@ export component SearchPage inherits Screen {
 }
 
 export component LibraryPage inherits Screen {
-    // El foco está en el botón de listas.
+    // El foco está en los botones de arriba.
     property <bool> head;
+    property <int> tool;
+    property <[string]> tools: [@tr("Calendario"), @tr("¿Qué vemos?"), @tr("Tu año"), @tr("Mis listas")];
+    function press(i: int) { if (i == 0) { Ui.enter(Page.calendar); } else if (i == 1) { Choose.show(); } else if (i == 2) { Summary.show(0); } else { Lists.administer(); } }
+    spoken: root.head || Catalog.library.length == 0 ? root.tools[root.tool] : rails.spoken;
     property <int> sel-row; property <int> sel-col;
     key(t) => {
         if (head || Catalog.library.length == 0) {
-            if (t == Key.Return) { Lists.administer(); return true; }
+            if (t == Key.Return) { press(root.tool); return true; }
+            if (t == Key.LeftArrow && root.tool > 0) { root.tool -= 1; return true; }
+            if (t == Key.RightArrow && root.tool < 3) { root.tool += 1; return true; }
             if (t == Key.DownArrow) { head = Catalog.library.length == 0; return true; }
             if (t == Key.LeftArrow) { Ui.nav = true; return true; }
             return t == Key.UpArrow || t == Key.RightArrow;
@@ -123,11 +149,30 @@ export component LibraryPage inherits Screen {
     }
     Text { x: Theme.gutter; y: 36px; text: @tr("Biblioteca"); color: Theme.text; font-size: 34px; font-weight: 800; }
     rails := Rails { y: 100px; height: parent.height - self.y; page: Page.library; rails: Catalog.library; sel-row <=> root.sel-row; sel-col <=> root.sel-col; active: !Ui.nav && !root.head; leave-up => { root.head = true; } }
-    Button { x: parent.width - self.width - Theme.gutter; y: 34px; width: self.min-width; icon: Icons.library; text: @tr("Mis listas"); focused: (root.head || Catalog.library.length == 0) && !Ui.nav; clicked => { Lists.administer(); } }
+    HorizontalLayout {
+        x: parent.width - self.width - Theme.gutter; y: 34px; width: self.preferred-width; height: 46px; spacing: 10px;
+        // Con la ventana estrecha solo caben los iconos.
+        property <bool> tight: root.width < 1010px;
+        for name[i] in root.tools: Button { icon: i == 0 ? Icons.calendar : i == 1 ? Icons.together : i == 2 ? Icons.chart : Icons.library; text: name; focused: (root.head || Catalog.library.length == 0) && root.tool == i && !Ui.nav; clicked => { root.press(i); } }
+    }
     if Catalog.library.length == 0: Text { width: 60%; text: @tr("Aquí aparecerá lo que guardes y lo que dejes a medias."); color: Theme.muted; font-size: 18px; horizontal-alignment: center; wrap: word-wrap; }
 }
 
+export component CalendarPage inherits Screen {
+    property <int> sel-row; property <int> sel-col;
+    spoken: rails.spoken;
+    key(t) => { return rails.key(t); }
+    Text { x: Theme.gutter; y: 36px; text: @tr("Calendario"); color: Theme.text; font-size: 34px; font-weight: 800; }
+    rails := Rails { y: 100px; height: parent.height - self.y; page: Page.calendar; rails: Catalog.calendar; sel-row <=> root.sel-row; sel-col <=> root.sel-col; active: !Ui.nav; }
+    if Catalog.calendar-loading && Catalog.calendar.length == 0: Spinner { }
+    if !Catalog.calendar-loading && Catalog.calendar.length == 0: Text { width: 60%; text: @tr("Ninguna de tus series tiene episodios anunciados. Aparecerán aquí las que guardes o empieces."); color: Theme.muted; font-size: 18px; horizontal-alignment: center; wrap: word-wrap; }
+}
+
 export component DetailsPage inherits Screen {
+    spoken: root.zone == 0 ? (root.button == 0 ? Details.item.title + ". " + Details.item.resume : root.button == 1 ? @tr("Elegir fuente") : Details.item.in-library ? @tr("En tu biblioteca") : @tr("Guardar"))
+        : root.zone == 1 ? Details.actions[root.action].name
+        : root.zone == 2 ? (Details.seasons[root.chip] == 0 ? @tr("Especiales") : @tr("Temporada {}", Details.seasons[root.chip]))
+        : root.mark ? @tr("Marcar como visto") : Details.episodes[root.pick].number + ". " + Details.episodes[root.pick].title;
     // Zona con el foco: 0 botones, 1 acciones, 2 temporadas, 3 episodios
     property <int> zone; property <int> action; property <bool> mark; property <int> button; property <int> pick; property <int> chip;
     property <length> row-h: 92px;
@@ -239,6 +284,7 @@ export component DetailsPage inherits Screen {
 }
 
 export component SourcesPage inherits Screen {
+    spoken: root.zone == 0 ? (root.chip == 0 ? @tr("Audio: {}", Sources.language) : root.chip == 1 ? @tr("Hasta {}", Sources.resolution) : root.chip == 2 ? @tr("Solo en caché") : @tr("Origen: {}", Sources.origin)) : Sources.items[root.pick].resolution + " " + Sources.items[root.pick].size + " " + Sources.items[root.pick].debrid + ". " + Sources.items[root.pick].title;
     property <int> zone: 1; property <int> chip; property <int> pick;
     property <length> row-h: 96px;
     property <int> count: Sources.items.length;
@@ -303,6 +349,7 @@ export component SourcesPage inherits Screen {
 }
 
 export component AddonsPage inherits Screen {
+    spoken: Config.addons[root.pick].name + ": " + (root.removing ? @tr("Quitar") : Config.addons[root.pick].enabled ? @tr("Activado") : @tr("Desactivado"));
     property <int> pick; property <bool> removing;
     property <length> row-h: 84px;
     key(t) => {
@@ -347,6 +394,7 @@ export component AddonsPage inherits Screen {
 }
 
 export component SettingsPage inherits Screen {
+    spoken: Config.settings[root.pick].label + ": " + Config.settings[root.pick].value;
     property <int> pick: 1; property <int> editing: -1;
     property <length> row-h: 70px;
     function step(by: int) {
@@ -359,7 +407,7 @@ export component SettingsPage inherits Screen {
         if (t == Key.UpArrow) { step(-1); return true; }
         if (t == Key.DownArrow) { step(1); return true; }
         if (t == Key.LeftArrow) { if (Config.settings[pick].kind == 0) { Config.change(pick, -1); } else { Ui.nav = true; } return true; }
-        if (t == Key.RightArrow || t == Key.Return) { if (Config.settings[pick].kind == 0 || (Config.settings[pick].kind == 3 && t == Key.Return)) { Config.change(pick, 1); } else if (Config.settings[pick].kind == 1 && t == Key.Return) { editing = pick; } return true; }
+        if (t == Key.RightArrow || t == Key.Return) { if (t == Key.Return && (Config.settings[pick].kind == 0 || Config.settings[pick].kind == 3)) { Config.options(pick); } else if (Config.settings[pick].kind == 0) { Config.change(pick, 1); } else if (Config.settings[pick].kind == 1 && t == Key.Return) { editing = pick; } return true; }
         return false;
     }
     Text { x: Theme.gutter; y: 36px; text: @tr("Ajustes"); color: Theme.text; font-size: 34px; font-weight: 800; }
@@ -373,7 +421,7 @@ export component SettingsPage inherits Screen {
                 property <bool> on: root.pick == i && !Ui.nav;
                 background: on ? Theme.raised : rt.has-hover ? #1e1b21 : Theme.surface;
                 border-width: on ? 2px : 0px; border-color: Theme.ember;
-                rt := TouchArea { mouse-cursor: pointer; clicked => { root.pick = i; if (s.kind == 0 || s.kind == 3) { Config.change(i, 1); } else { root.editing = i; } } }
+                rt := TouchArea { mouse-cursor: pointer; clicked => { root.pick = i; if (s.kind == 0 || s.kind == 3) { Config.options(i); } else { root.editing = i; } } }
                 Text { x: 18px; y: s.help == "" ? (parent.height - self.height) / 2 : 11px; width: 60%; text: s.label; color: Theme.text; font-size: 15px; font-weight: 600; overflow: elide; }
                 if s.help != "": Text { x: 18px; y: 35px; width: root.editing == i ? 44% : 66%; text: s.help; color: Theme.muted; font-size: 12px; overflow: elide; }
                 if root.editing != i: Text { x: parent.width - self.width - 20px; text: s.kind == 0 ? "‹  " + s.value + "  ›" : s.kind == 3 ? s.value + "  ›" : s.value; color: Theme.gold; font-size: 15px; font-weight: 600; }
@@ -389,6 +437,7 @@ export component SettingsPage inherits Screen {
 }
 
 export component ProfilesPage inherits Screen {
+    spoken: root.zone == 0 ? Config.profiles[root.pick].name : root.option == 0 ? (Config.profiles[root.pick].locked ? @tr("Quitar PIN") : @tr("Poner PIN")) : root.option == 1 ? @tr("Infantil") : @tr("Quitar");
     property <int> pick; property <int> count: Config.profiles.length;
     // 0 perfiles, 1 opciones del elegido
     property <int> zone; property <int> option;
@@ -445,6 +494,7 @@ export component ProfilesPage inherits Screen {
 }
 
 export component DownloadsPage inherits Screen {
+    spoken: root.count == 0 ? @tr("Aún no has descargado nada") : root.removing ? @tr("Quitar") : Downloads.rows[root.pick].title + ". " + Downloads.rows[root.pick].detail;
     property <int> pick; property <bool> removing; property <int> count: Downloads.rows.length;
     property <length> row-h: 88px;
     changed count => { if (pick >= count) { pick = max(0, count - 1); } }

@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Button, RoundButton, Badge, Field, Spinner } from "widgets.slint";
-import { Page, Poster, Rail, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, Downloads, CardMenu, Pair, Report, Welcome } from "backend.slint";
+import { Page, Poster, Rail, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, Downloads, CardMenu, Pair, Report, Welcome, Choose, Summary } from "backend.slint";
 
 // Pantallas para el dedo: móviles y tabletas, en vertical y tumbados. Las teles y el escritorio usan pages.slint.
 
@@ -79,7 +79,7 @@ component TouchScreen inherits Rectangle {
     out property <bool> wide: root.width > root.height;
     // Donde empieza lo que va debajo del título.
     out property <length> under: root.top + (root.wide ? 52px : 62px);
-    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || CardMenu.open || Account.open || Pair.open || Report.open || Welcome.open;
+    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || CardMenu.open || Account.open || Pair.open || Report.open || Welcome.open || Choose.open || Summary.open;
     changed covered => { if (!self.covered) { scope.focus(); } }
     callback back() -> bool;
     back => { false }
@@ -225,16 +225,20 @@ component TouchBrowse inherits TouchScreen {
 
 component TouchSearch inherits TouchScreen {
     grab-on-open: Catalog.query != "";
-    init => { if (Catalog.query == "") { field.take(); } }
+    init => { if (Catalog.query == "" && Catalog.heard == "") { field.take(); } take-heard(); }
+    property <string> heard: Catalog.heard;
+    changed heard => { take-heard(); }
+    function take-heard() { if (Catalog.heard != "") { field.text = Catalog.heard; Catalog.heard = ""; root.grab(); } }
     // Con el teclado abierto, Atrás solo lo cierra.
     back => { if (field.active) { root.grab(); return true; } false }
     field := Field {
-        x: 16px; y: root.top + 8px; width: parent.width - 32px; placeholder: @tr("Busca películas y series"); text: Catalog.query;
+        x: 16px; y: root.top + 8px; width: parent.width - 32px; placeholder: @tr("Título, actor, director o género"); text: Catalog.query;
         edited(t) => { Catalog.search-pos = 0px; Catalog.find(t); }
         accepted(t) => { Catalog.find(t); root.grab(); }
         leave(down) => { root.grab(); }
     }
     if field.text != "": RoundButton { x: parent.width - 62px; y: root.top + 12px; width: 42px; icon: Icons.close; label: @tr("Borrar"); clicked => { field.text = ""; Catalog.find(""); field.take(); } }
+    if field.text == "" && Ui.can-listen: RoundButton { x: parent.width - 62px; y: root.top + 12px; width: 42px; icon: Icons.mic; label: @tr("Buscar con la voz"); clicked => { Ui.listen(); } }
     Shelves { y: root.top + 66px; height: parent.height - self.y; page: Page.search; rails: Catalog.search; pos <=> Catalog.search-pos; touched => { if (field.active) { root.grab(); } } }
     if Catalog.loading && Catalog.search.length == 0 && Catalog.query != "": Spinner { y: root.top + 120px; }
     if !Catalog.loading && Catalog.search.length == 0 && Catalog.query != "": Text { y: root.top + 120px; text: @tr("No hay resultados"); color: Theme.muted; font-size: 17px; }
@@ -245,6 +249,13 @@ component TouchLibrary inherits TouchScreen {
     Shelves { y: root.under; height: parent.height - self.y; page: Page.library; rails: Catalog.library; pos <=> Catalog.library-pos; }
     TouchChip { x: parent.width - self.width - 16px; y: root.top + (root.wide ? 6px : 10px); width: self.min-width; text: @tr("Mis listas"); clicked => { Lists.administer(); } }
     if Catalog.library.length == 0: Text { width: 76%; text: @tr("Aquí aparecerá lo que guardes y lo que dejes a medias."); color: Theme.muted; font-size: 17px; horizontal-alignment: center; wrap: word-wrap; }
+}
+
+component TouchCalendar inherits TouchScreen {
+    arrow: true; title: @tr("Calendario");
+    Shelves { y: root.under; height: parent.height - self.y; page: Page.calendar; rails: Catalog.calendar; pos <=> Catalog.calendar-pos; }
+    if Catalog.calendar-loading && Catalog.calendar.length == 0: Spinner { }
+    if !Catalog.calendar-loading && Catalog.calendar.length == 0: Text { width: 76%; text: @tr("Ninguna de tus series tiene episodios anunciados. Aparecerán aquí las que guardes o empieces."); color: Theme.muted; font-size: 17px; horizontal-alignment: center; wrap: word-wrap; }
 }
 
 component TouchDetails inherits TouchScreen {
@@ -361,35 +372,44 @@ component TouchSources inherits TouchScreen {
     }
 }
 
+component Entry inherits Rectangle {
+    in property <string> icon; in property <string> label;
+    callback clicked;
+    height: 68px; border-radius: 18px; background: mt.pressed ? Theme.raised : Theme.surface;
+    accessible-role: button; accessible-label: root.label; accessible-action-default => { root.clicked(); }
+    Rectangle { x: 14px; width: 42px; height: 42px; border-radius: 13px; background: Theme.ember.with-alpha(0.18); Icon { path: root.icon; tint: Theme.gold; } }
+    Text { x: 72px; width: parent.width - 120px; text: root.label; color: Theme.text; font-size: 17px; font-weight: 700; overflow: elide; }
+    Icon { x: parent.width - 36px; path: Icons.right; width: 18px; tint: Theme.muted; }
+    mt := TouchArea { clicked => { root.clicked(); } }
+}
+
 // Lo que no cabe en la barra de abajo.
 component TouchMore inherits TouchScreen {
     title: @tr("Más");
-    property <[{icon: string, label: string, page: Page}]> items: Ui.kids ? [
-        { icon: Icons.profile, label: @tr("Perfiles"), page: Page.profiles },
-        { icon: Icons.download, label: @tr("Descargas"), page: Page.downloads },
-    ] : Account.available ? [
-        { icon: Icons.cloud, label: Account.user != "" ? Account.user : @tr("Entrar o crear una cuenta"), page: Page.more },
-        { icon: Icons.profile, label: @tr("Perfiles"), page: Page.profiles },
-        { icon: Icons.download, label: @tr("Descargas"), page: Page.downloads },
-        { icon: Icons.addons, label: @tr("Addons y plugins"), page: Page.addons },
-        { icon: Icons.settings, label: @tr("Ajustes"), page: Page.settings },
-    ] : [
-        { icon: Icons.profile, label: @tr("Perfiles"), page: Page.profiles },
-        { icon: Icons.download, label: @tr("Descargas"), page: Page.downloads },
-        { icon: Icons.addons, label: @tr("Addons y plugins"), page: Page.addons },
-        { icon: Icons.settings, label: @tr("Ajustes"), page: Page.settings },
+    // Qué abre cada una: 0 una pantalla, 1 la cuenta, 2 «¿Qué vemos?» y 3 el resumen del año.
+    property <[{icon: string, label: string, page: Page, act: int}]> head: Account.available && !Ui.kids ? [{ icon: Icons.cloud, label: Account.user != "" ? Account.user : @tr("Entrar o crear una cuenta"), page: Page.more, act: 1 }] : [];
+    property <[{icon: string, label: string, page: Page, act: int}]> items: [
+        { icon: Icons.together, label: @tr("¿Qué vemos?"), page: Page.more, act: 2 },
+        { icon: Icons.calendar, label: @tr("Calendario"), page: Page.calendar, act: 0 },
+        { icon: Icons.download, label: @tr("Descargas"), page: Page.downloads, act: 0 },
+        { icon: Icons.chart, label: @tr("Tu año"), page: Page.more, act: 3 },
+        { icon: Icons.profile, label: @tr("Perfiles"), page: Page.profiles, act: 0 },
+        { icon: Icons.addons, label: @tr("Addons y plugins"), page: Page.addons, act: 0 },
+        { icon: Icons.settings, label: @tr("Ajustes"), page: Page.settings, act: 0 },
     ];
-    // La cuenta no es una pantalla: abre su panel.
-    function pick(p: Page) { if (p == Page.more) { Account.show(); } else { Ui.enter(p); } }
-    for item[i] in root.items: Rectangle {
-        property <length> w: root.wide ? (root.width - 42px) / 2 : root.width - 32px;
-        x: 16px + (root.wide ? mod(i, 2) * (self.w + 10px) : 0px); y: root.under + 6px + (root.wide ? floor(i / 2) : i) * 78px; width: self.w; height: 68px; border-radius: 18px;
-        background: mt.pressed ? Theme.raised : Theme.surface;
-        accessible-role: button; accessible-label: item.label; accessible-action-default => { root.pick(item.page); }
-        Rectangle { x: 14px; width: 42px; height: 42px; border-radius: 13px; background: Theme.ember.with-alpha(0.18); Icon { path: item.icon; tint: Theme.gold; } }
-        Text { x: 72px; width: parent.width - 120px; text: item.label; color: Theme.text; font-size: 17px; font-weight: 700; overflow: elide; }
-        Icon { x: parent.width - 36px; path: Icons.right; width: 18px; tint: Theme.muted; }
-        mt := TouchArea { clicked => { root.pick(item.page); } }
+    // Un perfil infantil no ve Addons ni Ajustes.
+    property <int> count: root.items.length - (Ui.kids ? 2 : 0);
+    function pick(page: Page, act: int) { if (act == 1) { Account.show(); } else if (act == 2) { Choose.show(); } else if (act == 3) { Summary.show(0); } else { Ui.enter(page); } }
+    property <length> w: root.wide ? (root.width - 42px) / 2 : root.width - 32px;
+    Flickable {
+        y: root.under; height: parent.height - self.y; content-width: self.width;
+        content-height: max(self.height, 16px + ceil((root.count + root.head.length) / (root.wide ? 2 : 1)) * 78px);
+        for item[i] in root.head: Entry { x: 16px; y: 6px; width: root.w; icon: item.icon; label: item.label; clicked => { root.pick(item.page, item.act); } }
+        for item[n] in root.items: Rectangle {
+            property <int> i: n + root.head.length;
+            x: 16px + (root.wide ? mod(self.i, 2) * (root.w + 10px) : 0px); y: 6px + (root.wide ? floor(self.i / 2) : self.i) * 78px; width: root.w; height: 68px;
+            if n < root.count: Entry { icon: item.icon; label: item.label; clicked => { root.pick(item.page, item.act); } }
+        }
     }
 }
 
@@ -527,7 +547,7 @@ component TabBar inherits Rectangle {
         { icon: Icons.library, label: @tr("Biblioteca"), page: Page.library },
         { icon: Icons.more, label: @tr("Más"), page: Page.more },
     ];
-    pure function under-more(p: Page) -> bool { return p == Page.more || p == Page.profiles || p == Page.downloads || p == Page.addons || p == Page.settings; }
+    pure function under-more(p: Page) -> bool { return p == Page.more || p == Page.profiles || p == Page.downloads || p == Page.addons || p == Page.settings || p == Page.calendar; }
     background: #131115;
     TouchArea {}
     Rectangle { y: 0; height: 1px; background: #ffffff14; }
@@ -560,6 +580,7 @@ export component TouchShell inherits Rectangle {
     if Ui.page == Page.library: TouchLibrary { x: root.left; y: 0; width: root.page-w; height: root.page-h; top: root.top; }
     if Ui.page == Page.details: TouchDetails { x: root.left; y: 0; width: root.page-w; height: root.page-h; top: root.top; bottom: root.bottom; }
     if Ui.page == Page.sources: TouchSources { x: root.left; y: 0; width: root.page-w; height: root.page-h; top: root.top; bottom: root.bottom; }
+    if Ui.page == Page.calendar: TouchCalendar { x: root.left; y: 0; width: root.page-w; height: root.page-h; top: root.top; }
     if Ui.page == Page.more: TouchMore { x: root.left; y: 0; width: root.page-w; height: root.page-h; top: root.top; }
     if Ui.page == Page.addons: TouchAddons { x: root.left; y: 0; width: root.page-w; height: root.page-h; top: root.top; }
     if Ui.page == Page.settings: TouchSettings { x: root.left; y: 0; width: root.page-w; height: root.page-h; top: root.top; }

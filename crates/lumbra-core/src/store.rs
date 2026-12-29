@@ -124,7 +124,7 @@ const WATCHED_AT: f64 = 0.92;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile { pub id: i64, pub name: String, pub color: i64, pub kids: bool, pub locked: bool }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LibraryItem { pub id: String, pub kind: String, pub name: String, pub poster: Option<String> }
 
 /// Lista creada por el usuario. `has` dice si contiene la obra consultada.
@@ -375,6 +375,31 @@ impl Store {
         Ok(q.query_map([profile], |r| Ok(LibraryItem { id: r.get(0)?, kind: "series".into(), name: r.get(1)?, poster: r.get(2)? }))?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Todo lo que dice algo de los gustos del perfil: lo visto, lo empezado y lo guardado, una vez cada obra.
+    pub fn seeds(&self, profile: i64) -> Result<Vec<crate::taste::Seed>> {
+        let db = self.db();
+        let mut q = db.prepare_cached("SELECT id, kind, name, MAX(at), MAX(seen), MAX(started) FROM (
+              SELECT meta AS id, kind, name, updated AS at, watched OR position > 1200 AS seen, 1 AS started FROM progress WHERE profile = ?1
+              UNION ALL SELECT id, kind, name, added, 0, 0 FROM library WHERE profile = ?1
+              UNION ALL SELECT i.id, i.kind, i.name, i.added, 0, 0 FROM list_item i JOIN list l ON l.id = i.list WHERE l.profile = ?1) GROUP BY id")?;
+        let now = now();
+        Ok(q.query_map([profile], |r| Ok(crate::taste::Seed { id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, weight: crate::taste::weigh(r.get(3)?, r.get(4)?, r.get(5)?, now) }))?.collect::<rusqlite::Result<_>>()?)
+    }
+    /// Obras que el perfil ha empezado o visto.
+    pub fn started(&self, profile: i64) -> Result<Vec<String>> {
+        let db = self.db();
+        let mut q = db.prepare_cached("SELECT DISTINCT meta FROM progress WHERE profile = ?")?;
+        Ok(q.query_map([profile], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+    /// Lo visto o empezado entre dos momentos, en milisegundos.
+    pub fn touched(&self, profile: i64, from: i64, to: i64) -> Result<Vec<(Progress, i64)>> {
+        let db = self.db();
+        let mut q = db.prepare_cached("SELECT video, meta, kind, name, poster, position, duration, watched, updated FROM progress WHERE profile = ? AND updated >= ? AND updated < ?")?;
+        Ok(q.query_map([profile, from, to], |r| Ok((row(r)?, r.get(8)?)))?.collect::<rusqlite::Result<_>>()?)
+    }
+    /// Segundos que hay que sumar a la hora universal para tener la de aquí.
+    pub fn offset(&self) -> i64 { self.db().query_row("SELECT strftime('%s', 'now', 'localtime') - strftime('%s', 'now')", [], |r| r.get(0)).unwrap_or(0) }
+
     // ---- Copia de seguridad ----
     /// Todo menos la caché. Las claves debrid no están en la base de datos, pero la dirección de un addon puede llevar una.
     pub fn export(&self) -> Result<Value> {
@@ -474,7 +499,9 @@ impl Store {
         Ok(())
     }
     pub fn prune_cache(&self, max_age_days: i64) -> Result<()> {
-        self.db().execute("DELETE FROM cache WHERE stored < ?", [now() - max_age_days * 86_400_000])?;
+        let old = |days: i64| now() - days * 86_400_000;
+        // Las fichas duran más: de ellas salen las recomendaciones y los géneros del año.
+        self.db().execute("DELETE FROM cache WHERE stored < ? AND (key NOT LIKE 'details:%' OR stored < ?)", [old(max_age_days), old(max_age_days * 6)])?;
         Ok(())
     }
 }

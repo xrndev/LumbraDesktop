@@ -15,7 +15,7 @@ struct Origin { url: String, kind: String, id: String, title: String, genres: Ve
 pub struct Browsing {
     /// Título de una lista cerrada, sin filtros ni más páginas.
     fixed: Option<String>,
-    pub filter: Filter, addon: Option<Origin>, genres: Vec<(String, String)>,
+    pub filter: Filter, addon: Option<Origin>, pub genres: Vec<(String, String)>,
     cards: Vec<Card>, columns: usize, epoch: u64, busy: bool,
     /// Por dónde seguir; nada al llegar al final.
     next: Option<String>,
@@ -44,17 +44,20 @@ impl App {
         let place = {
             let st = self.st.borrow();
             let Some(title) = st.home.rows.get(row as usize).map(|r| r.title.clone()) else { return };
-            self.feeds(&st).into_iter().find(|f| f.title == title).map(|f| (f.from, title))
+            // Una fila calculada no tiene más de lo que se ve: se abre en cuadrícula.
+            let cards = st.home.rows[row as usize].cards.clone();
+            self.feeds(&st).into_iter().find(|f| f.title == title).map(|f| (f.from, title, cards))
         };
         let mut b = Browsing::default();
         match place {
-            Some((Place::Platform(p, k), _)) => {
+            Some((Place::Platform(p, k), ..)) => {
                 b.filter.codes = vec![platforms::PLATFORMS[p].0.into()];
                 b.filter.series = match k { 2 => Some(true), 3 => Some(false), _ => None };
                 if k == 1 { b.filter.sort = Sort::Newest }
             }
-            Some((Place::Kids(p, k), _)) => { b.filter.codes = vec![platforms::PLATFORMS[p].0.into()]; b.filter.series = Some(k == 0) }
-            Some((Place::Addon(url, kind, id), title)) => {
+            Some((Place::Kids(p, k), ..)) => { b.filter.codes = vec![platforms::PLATFORMS[p].0.into()]; b.filter.series = Some(k == 0) }
+            Some((Place::ForYou, title, cards)) => b = Browsing::fixed(title, cards),
+            Some((Place::Addon(url, kind, id), title, _)) => {
                 let st = self.st.borrow();
                 let genres = st.addons.iter().find(|a| a.url == url).and_then(|a| a.manifest.catalogs.iter().find(|c| c.kind == kind && c.id == id))
                     .and_then(|c| c.extra.iter().find(|e| e.name == "genre")).and_then(|e| e.options.clone()).unwrap_or_default();
@@ -192,6 +195,7 @@ impl App {
     /// Abre las opciones de un filtro.
     pub fn open_chip(&self, chip: i32) {
         self.st.borrow_mut().choosing = None;
+        let here = self.platforms_here();
         let any = self.ui.global::<Str>().get_any();
         let (names, current): (Vec<SharedString>, usize) = {
             let b = &mut self.st.borrow_mut().browsing;
@@ -201,7 +205,7 @@ impl App {
             if let Some(o) = &b.addon {
                 (with_any(o.genres.iter().map(|g| g.as_str().into()).collect()), o.genre.as_ref().and_then(|c| o.genres.iter().position(|g| g == c)).map_or(0, |i| i + 1))
             } else { match chip {
-                0 => (with_any(platforms::PLATFORMS.iter().map(|p| p.1.into()).collect()), f.codes.first().and_then(|c| platforms::PLATFORMS.iter().position(|p| p.0 == c)).map_or(0, |i| i + 1)),
+                0 => (with_any(here.iter().map(|i| platforms::PLATFORMS[*i].1.into()).collect()), f.codes.first().and_then(|c| here.iter().position(|i| platforms::PLATFORMS[*i].0 == c)).map_or(0, |i| i + 1)),
                 1 => ([None, Some(true), Some(false)].map(|k| self.kind_name(k)).into(), match f.series { None => 0, Some(true) => 1, Some(false) => 2 }),
                 2 => (with_any(b.genres.iter().map(|g| g.1.as_str().into()).collect()), f.genre.as_ref().and_then(|c| b.genres.iter().position(|g| g.0 == *c)).map_or(0, |i| i + 1)),
                 3 => { let y = years(); (y.iter().map(|y| year_name(*y, &any)).collect(), y.iter().position(|y| *y == f.years).unwrap_or(0)) }
@@ -217,13 +221,15 @@ impl App {
     pub fn choose_option(self: &Rc<Self>, i: i32) {
         self.ui.global::<Browse>().set_open(false);
         let i = i.max(0) as usize;
-        if let Some(key) = self.st.borrow_mut().choosing.take() { self.choose_setting(key, i); return }
+        let setting = self.st.borrow_mut().choosing.take();
+        if let Some(key) = setting { self.choose_setting(key, i); return }
+        let here = self.platforms_here();
         {
             let b = &mut self.st.borrow_mut().browsing;
             let f = &mut b.filter;
             if let Some(o) = &mut b.addon { o.genre = i.checked_sub(1).and_then(|i| o.genres.get(i).cloned()) }
             else { match b.chip {
-                0 => f.codes = i.checked_sub(1).and_then(|i| platforms::PLATFORMS.get(i)).map(|p| p.0.to_string()).into_iter().collect(),
+                0 => f.codes = i.checked_sub(1).and_then(|i| here.get(i)).map(|i| platforms::PLATFORMS[*i].0.to_string()).into_iter().collect(),
                 1 => f.series = [None, Some(true), Some(false)][i.min(2)],
                 2 => f.genre = i.checked_sub(1).and_then(|i| b.genres.get(i)).map(|g| g.0.clone()),
                 3 => f.years = years().get(i).copied().flatten(),
@@ -235,16 +241,25 @@ impl App {
     }
 
     // ---- Plataformas del inicio ----
+    /// Las que hay en el país del usuario y las que ya tuviera elegidas.
+    fn platforms_here(&self) -> Vec<usize> {
+        let st = self.st.borrow();
+        let mut v: Vec<usize> = platforms::available(&crate::settings::region(&st.settings.language).0).collect();
+        for i in st.settings.services.iter().filter_map(|c| platforms::position(c)) { if !v.contains(&i) { v.push(i) } }
+        v
+    }
     pub fn show_services(&self) {
+        let here = self.platforms_here();
+        self.ui.global::<Services>().set_home(false);
         let st = self.st.borrow();
         let on = &st.settings.services;
         let row = |i: usize, has| ListRow { id: i as i32, name: platforms::PLATFORMS[i].1.into(), count: 0, has };
-        let find = |c: &String| platforms::PLATFORMS.iter().position(|p| p.0 == c);
-        let mut rows: Vec<ListRow> = on.iter().filter_map(find).map(|i| row(i, true)).collect();
-        rows.extend((0..platforms::PLATFORMS.len()).filter(|i| !on.iter().any(|c| c == platforms::PLATFORMS[*i].0)).map(|i| row(i, false)));
+        let mut rows: Vec<ListRow> = on.iter().filter_map(|c| platforms::position(c)).map(|i| row(i, true)).collect();
+        rows.extend(here.into_iter().filter(|i| !on.iter().any(|c| c == platforms::PLATFORMS[*i].0)).map(|i| row(i, false)));
         self.ui.global::<Services>().set_rows(model(rows));
     }
-    pub fn toggle_service(&self, id: i32) {
+    pub fn toggle_service(self: &Rc<Self>, id: i32) {
+        if self.ui.global::<Services>().get_home() { self.toggle_row(id as usize); return }
         {
             let on = &mut self.st.borrow_mut().settings.services;
             let code = platforms::PLATFORMS[id as usize].0;
@@ -253,7 +268,8 @@ impl App {
         self.save_settings();
         self.show_services();
     }
-    pub fn move_service(&self, id: i32, by: i32) {
+    pub fn move_service(self: &Rc<Self>, id: i32, by: i32) {
+        if self.ui.global::<Services>().get_home() { self.move_row(id as usize, by); return }
         {
             let on = &mut self.st.borrow_mut().settings.services;
             let code = platforms::PLATFORMS[id as usize].0;

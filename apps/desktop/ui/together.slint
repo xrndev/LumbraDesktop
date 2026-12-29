@@ -1,0 +1,127 @@
+import { Theme, Icons } from "theme.slint";
+import { Icon, Button, Spinner } from "widgets.slint";
+import { Sheet } from "panels.slint";
+import { Ui, Choose, Summary } from "backend.slint";
+
+// «¿Qué vemos?»: dos personas votan los mismos títulos. Pasos: 0 con quién, 1 votar, 2 cambio de turno, 3 sin coincidencias.
+export component ChoosePanel inherits Sheet {
+    property <int> pick;
+    property <int> step: Choose.step;
+    changed step => { root.pick = 0; root.grab(); }
+    title: @tr("¿Qué vemos?");
+    card-w: 480px; card-h: root.step == 1 ? 680px : root.step == 0 ? 176px + Choose.people.length * 58px : 270px;
+    spoken: root.step == 0 ? Choose.people[root.pick] : root.step == 1 ? Choose.title + " " + Choose.year : root.step == 2 ? note.text : @tr("Otra ronda");
+    close => { Choose.open = false; }
+    key(t) => {
+        if (root.step == 0) {
+            if (t == Key.UpArrow) { root.pick = max(0, root.pick - 1); }
+            if (t == Key.DownArrow) { root.pick = min(Choose.people.length - 1, root.pick + 1); }
+            if (t == Key.Return) { Choose.with(root.pick); }
+        } else if (root.step == 1) {
+            if (t == Key.LeftArrow) { Choose.vote(false); }
+            if (t == Key.RightArrow || t == Key.Return) { if (Choose.total == 0 && !Choose.loading) { Choose.again(); } else { Choose.vote(true); } }
+        } else if (t == Key.Return) { if (root.step == 2) { Choose.turn(); } else { Choose.again(); } }
+    }
+    note := Text {
+        x: 28px; y: 62px; width: root.in-w - 56px; height: root.step == 1 ? 22px : 74px; wrap: word-wrap; overflow: elide; color: Theme.muted; font-size: 15px;
+        text: root.step == 0 ? @tr("Cada uno marca lo que le apetece y Lumbra enseña en qué coincidís. ¿Con quién estás?")
+            : root.step == 1 ? (Choose.total > 0 ? (Choose.index + 1) + " / " + Choose.total : "")
+            : root.step == 2 ? @tr("Ahora le toca a: {}. Pásale el mando o el móvil.", Choose.who)
+            : @tr("Esta vez no habéis coincidido en nada.");
+    }
+    if root.step == 0: VerticalLayout {
+        x: 24px; y: 142px; width: root.in-w - 48px; height: self.preferred-height; spacing: 12px;
+        for p[i] in Choose.people: Button { icon: Icons.profile; text: p; focused: root.pick == i && !Ui.touch; clicked => { Choose.with(i); } }
+    }
+    if root.step == 1 && Choose.loading: Spinner { }
+    if root.step == 1 && !Choose.loading && Choose.total == 0: Button { width: self.min-width; primary: true; text: @tr("Reintentar"); clicked => { Choose.again(); } }
+    if root.step == 1 && Choose.total > 0: Rectangle {
+        property <length> poster-h: max(80px, min(390px, root.in-h - 290px));
+        y: 92px; height: root.in-h - 92px;
+        Rectangle {
+            y: 0; width: parent.poster-h / 1.5; height: parent.poster-h; border-radius: 16px; clip: true; background: Theme.raised;
+            Image { width: 100%; height: 100%; source: Choose.image; image-fit: cover; }
+        }
+        Text { x: 28px; y: parent.poster-h + 12px; width: parent.width - 56px; text: Choose.title + (Choose.year != "" ? "  ·  " + Choose.year : ""); color: Theme.text; font-size: 20px; font-weight: 800; horizontal-alignment: center; overflow: elide; }
+        Text { x: 28px; y: parent.poster-h + 42px; width: parent.width - 56px; height: 56px; text: Choose.overview; color: Theme.muted; font-size: 13px; wrap: word-wrap; overflow: elide; horizontal-alignment: center; }
+        HorizontalLayout {
+            x: 24px; y: parent.height - 78px; width: parent.width - 48px; height: 52px; spacing: 12px;
+            Button { height: 52px; horizontal-stretch: 1; icon: Icons.close; text: @tr("Paso"); clicked => { Choose.vote(false); } }
+            Button { height: 52px; horizontal-stretch: 1; primary: true; icon: Icons.check; text: @tr("Me apetece"); clicked => { Choose.vote(true); } }
+        }
+    }
+    if root.step >= 2: Button {
+        x: 24px; y: 158px; width: root.in-w - 48px; height: 52px; primary: true; focused: !Ui.touch; text: root.step == 2 ? @tr("Empezar") : @tr("Otra ronda");
+        clicked => { if (root.step == 2) { Choose.turn(); } else { Choose.again(); } }
+    }
+}
+
+component Step inherits Rectangle {
+    in property <string> icon; in property <string> label; in property <bool> on: true;
+    callback clicked;
+    width: 40px; height: 40px; border-radius: 20px; background: st.pressed || st.has-hover ? #ffffff30 : #ffffff14; opacity: root.on ? 1 : 0.35;
+    accessible-role: button; accessible-label: root.label; accessible-action-default => { if (root.on) { root.clicked(); } }
+    Icon { path: root.icon; width: 18px; }
+    st := TouchArea { enabled: root.on; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Count inherits Rectangle {
+    in property <string> value; in property <string> label;
+    horizontal-stretch: 1; height: 92px; border-radius: 16px; background: #ffffff0c;
+    Text { y: 14px; width: parent.width - 12px; text: root.value; color: Theme.text; font-size: 30px; font-weight: 800; horizontal-alignment: center; overflow: elide; }
+    Text { y: 56px; width: parent.width - 12px; text: root.label; color: Theme.muted; font-size: 13px; horizontal-alignment: center; overflow: elide; }
+}
+
+export component SummaryPanel inherits Sheet {
+    title: @tr("Tu año");
+    card-w: 600px; card-h: 700px;
+    property <bool> empty: Summary.month == "";
+    spoken: Summary.year + ". " + Summary.hours + ". " + @tr("Películas") + ": " + Summary.films + ". " + @tr("Episodios") + ": " + Summary.episodes;
+    close => { Summary.open = false; }
+    key(t) => {
+        if (t == Key.LeftArrow) { Summary.show(-1); }
+        if (t == Key.RightArrow && Summary.can-next) { Summary.show(1); }
+        if (t == Key.UpArrow) { page.content-y = min(0px, page.content-y + 60px); }
+        if (t == Key.DownArrow) { page.content-y = max(min(0px, page.height - page.content-height), page.content-y - 60px); }
+    }
+    HorizontalLayout {
+        x: root.in-w - self.width - 20px; y: 18px; width: self.preferred-width; height: 40px; spacing: 8px;
+        Step { icon: Icons.left; label: @tr("Año anterior"); clicked => { Summary.show(-1); } }
+        Text { text: Summary.year; width: 58px; color: Theme.gold; font-size: 20px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+        Step { icon: Icons.right; label: @tr("Año siguiente"); on: Summary.can-next; clicked => { Summary.show(1); } }
+    }
+    if root.empty: Text { x: 40px; width: root.in-w - 80px; text: @tr("Aún no hay nada de este año. Aquí se sumará lo que veas en este perfil."); color: Theme.muted; font-size: 16px; wrap: word-wrap; horizontal-alignment: center; }
+    page := Flickable {
+        visible: !root.empty;
+        x: 24px; y: 74px; width: root.in-w - 48px; height: root.in-h - 90px; content-width: self.width; content-height: max(self.height, body.preferred-height);
+        body := VerticalLayout {
+            x: 0; y: 0; width: page.width; height: self.preferred-height; spacing: 12px;
+            HorizontalLayout {
+                spacing: 10px; height: 92px;
+                Count { value: Summary.hours; label: @tr("Tiempo"); }
+                Count { value: Summary.films; label: @tr("Películas"); }
+                Count { value: Summary.episodes; label: @tr("Episodios"); }
+            }
+            Text { text: @tr("Tu mes con más tiempo: {}", Summary.month); color: Theme.muted; font-size: 14px; overflow: elide; }
+            Text { text: @tr("Lo que más has visto"); color: Theme.text; font-size: 17px; font-weight: 700; }
+            Rectangle {
+                height: (page.width - 36px) / 4 * 1.5 + 48px;
+                for p[i] in Summary.titles: Rectangle {
+                    property <length> w: (page.width - 36px) / 4;
+                    x: i * (self.w + 12px); y: 0; width: self.w; height: parent.height;
+                    Rectangle { y: 0; height: parent.w * 1.5; border-radius: 12px; clip: true; background: Theme.raised; Image { width: 100%; height: 100%; source: p.image; image-fit: cover; } }
+                    Text { x: 0; y: parent.w * 1.5 + 6px; width: parent.width; text: p.title; color: Theme.text; font-size: 13px; font-weight: 600; overflow: elide; }
+                    Text { x: 0; y: parent.w * 1.5 + 25px; width: parent.width; text: p.label; color: Theme.muted; font-size: 12px; overflow: elide; }
+                }
+            }
+            if Summary.genres.length > 0: Text { text: @tr("Tus géneros"); color: Theme.text; font-size: 17px; font-weight: 700; }
+            for g in Summary.genres: Rectangle {
+                height: 30px; accessible-role: text; accessible-label: g.name + " " + g.percent;
+                Text { x: 0; width: 34%; text: g.name; color: Theme.text; font-size: 14px; overflow: elide; }
+                Rectangle { x: parent.width * 0.36; width: 50%; height: 10px; border-radius: 5px; background: #ffffff14; Rectangle { x: 0; width: max(10px, parent.width * g.share); border-radius: 5px; background: Theme.accent; } }
+                Text { x: parent.width - self.width; text: g.percent; color: Theme.muted; font-size: 13px; }
+            }
+            if Ui.mobile: Button { icon: Icons.cast; text: @tr("Compartir"); clicked => { Summary.share(); } }
+        }
+    }
+}

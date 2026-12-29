@@ -4,13 +4,28 @@ use crate::{Error, Result, http};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
-/// Código en JustWatch y nombre.
-pub const PLATFORMS: [(&str, &str); 12] = [
-    ("nfx", "Netflix"), ("mxx", "HBO Max"), ("sst", "SkyShowtime"), ("atp", "Apple TV"), ("prv", "Prime Video"), ("dnp", "Disney+"),
-    ("mp9", "Movistar Plus+"), ("fil", "Filmin"), ("flx", "FlixOlé"), ("rtv", "RTVE Play"), ("atr", "Atresplayer"), ("cru", "Crunchyroll"),
+/// Código en JustWatch, nombre y países donde está. Sin países, en todos; con "-" delante, en todos menos esos.
+/// El orden es el de importancia: las primeras que haya en el país son las que se ven de entrada.
+pub const PLATFORMS: [(&str, &str, &str); 54] = [
+    ("nfx", "Netflix", ""), ("mxx", "HBO Max", "-CA IN JP KR ZA"), ("jhs", "JioHotstar", "IN"), ("hlu", "Hulu", "US JP"), ("sst", "SkyShowtime", "ES PT NL PL SE NO DK FI CZ HU RO BG HR SI SK RS"),
+    ("crv", "Crave", "CA"), ("stn", "Stan", "AU"), ("unx", "U-NEXT", "JP"), ("atp", "Apple TV", ""), ("prv", "Prime Video", "-US GB DE AT JP"), ("amp", "Prime Video", "US GB DE AT JP"), ("dnp", "Disney+", "-IN"),
+    ("mp9", "Movistar Plus+", "ES"), ("fil", "Filmin", "ES PT"), ("flx", "FlixOlé", "ES"), ("rtv", "RTVE Play", "ES"), ("atr", "Atresplayer", "ES"),
+    ("pct", "Peacock", "US"), ("ppe", "Paramount+", "US"), ("pmp", "Paramount+", "GB IE FR DE AT CH IT BR MX AR CL CO PE CA AU"), ("acp", "AMC+", "US CA AU NZ"), ("tbv", "Tubi", "US GB MX CA AU"),
+    ("bbc", "BBC iPlayer", "GB"), ("itv", "ITVX", "GB"), ("al4", "Channel 4", "GB IE"), ("myf", "5", "GB"),
+    ("cpd", "Canal+", "FR AT CH NL CZ"), ("art", "Arte", "ES GB IE FR DE AT CH IT PL"), ("sxp", "M6+", "FR"),
+    ("jyn", "Joyn", "DE AT"), ("sko", "WOW", "DE AT"), ("rps", "RTL+", "DE AT"), ("dem", "ARD Mediathek", "DE"),
+    ("ntv", "Now", "GB IE IT"), ("msp", "Mediaset Infinity", "IT"), ("rai", "RaiPlay", "IT"), ("tvi", "Timvision", "IT"),
+    ("rtp", "RTP Play", "PT"), ("gop", "Globoplay", "BR"), ("lke", "Looke", "BR"), ("vix", "ViX", "US MX AR CL CO PE"), ("mvp", "Movistar TV", "AR CL CO PE"), ("dtg", "DGO", "MX AR CL CO PE"),
+    ("vip", "Viaplay", "NL SE NO DK FI"), ("vil", "Videoland", "NL"), ("npo", "NPO Start", "NL"), ("plp", "Player", "PL"), ("cpr", "Canal+", "PL"),
+    ("exn", "Exxen", "TR"), ("snl", "SonyLIV", "IN"), ("zee", "ZEE5", "IN AU"), ("aba", "ABEMA", "JP"), ("mbi", "MUBI", ""), ("cru", "Crunchyroll", "-JP"),
 ];
+/// Puestos en `PLATFORMS` de las que hay en un país.
+pub fn available(country: &str) -> impl Iterator<Item = usize> {
+    (0..PLATFORMS.len()).filter(move |i| { let c = PLATFORMS[*i].2; c.is_empty() || match c.strip_prefix('-') { Some(no) => !no.split(' ').any(|x| x == country), None => c.split(' ').any(|x| x == country) } })
+}
 /// Las que se ven si el usuario no elige otras.
-pub const DEFAULT: [&str; 4] = ["nfx", "mxx", "sst", "atp"];
+pub fn defaults(country: &str) -> Vec<String> { available(country).take(4).map(|i| PLATFORMS[i].0.into()).collect() }
+pub fn position(code: &str) -> Option<usize> { PLATFORMS.iter().position(|p| p.0 == code) }
 
 /// Filas de cada plataforma, en el orden en que las devuelve `fetch`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,8 +50,8 @@ const FIND: &str = r#"query F($c: Country!, $l: Language!, $f: TitleFilter) {
   popularTitles(country: $c, first: 10, filter: $f) { edges { node { id content(country: $c, language: $l) { externalIds { imdbId } } } } }
 }"#;
 const DETAILS: &str = r#"query D($i: ID!, $c: Country!, $l: Language!) { node(id: $i) {
-  ... on MovieOrShow { content(country: $c, language: $l) { shortDescription }
-    similarTitlesV2(country: $c, first: 30) { edges { node { objectType content(country: $c, language: $l) { title shortDescription originalReleaseYear posterUrl ageCertification backdrops { backdropUrl } externalIds { imdbId tmdbId } } } } } }
+  ... on MovieOrShow { content(country: $c, language: $l) { shortDescription genres { shortName translation(language: $l) } }
+    similarTitlesV2(country: $c, first: 30) { edges { node { objectType content(country: $c, language: $l) { title shortDescription originalReleaseYear posterUrl ageCertification genres { shortName } backdrops { backdropUrl } externalIds { imdbId tmdbId } } } } } }
   ... on Show { seasons { episodes { content(country: $c, language: $l) { title shortDescription seasonNumber episodeNumber } } } }
 } }"#;
 
@@ -47,9 +62,16 @@ pub struct Details {
     /// Temporada, número, título y sinopsis.
     pub episodes: Vec<(u32, u32, String, String)>,
     pub similar: Vec<Similar>,
+    /// Código y nombre.
+    #[serde(default)] pub genres: Vec<(String, String)>,
 }
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Similar { pub id: String, pub kind: String, pub name: String, pub poster: Option<String>, pub background: Option<String>, pub year: String, pub overview: String, pub kids: bool }
+pub struct Similar { pub id: String, pub kind: String, pub name: String, pub poster: Option<String>, pub background: Option<String>, pub year: String, pub overview: String, pub kids: bool,
+    /// Códigos de sus géneros.
+    #[serde(default)] pub genres: Vec<String> }
+impl Similar {
+    pub fn meta(&self) -> Meta { Meta { id: self.id.clone(), kind: self.kind.clone(), name: self.name.clone(), poster: self.poster.clone(), background: self.background.clone(), description: Some(self.overview.clone()), release_info: Some(self.year.clone()), ..Default::default() } }
+}
 
 /// Se busca por título y se confirma con el id de IMDb.
 pub async fn details(client: &reqwest::Client, imdb: &str, names: &[&str], series: bool, country: &str, language: &str) -> Result<Details> {
@@ -72,9 +94,25 @@ async fn details_at(client: &reqwest::Client, url: &str, imdb: &str, names: &[&s
     }).collect();
     let similar = node["similarTitlesV2"]["edges"].as_array().into_iter().flatten().filter_map(|e| {
         let m = title(&e["node"])?;
-        Some(Similar { kids: suitable(e["node"]["content"]["ageCertification"].as_str().unwrap_or(""), country), id: m.id, kind: m.kind, name: m.name, poster: m.poster, background: m.background, year: m.release_info.unwrap_or_default(), overview: m.description.unwrap_or_default() })
+        Some(Similar { genres: e["node"]["content"]["genres"].as_array().into_iter().flatten().filter_map(|g| g["shortName"].as_str().map(Into::into)).collect(), kids: suitable(e["node"]["content"]["ageCertification"].as_str().unwrap_or(""), country), id: m.id, kind: m.kind, name: m.name, poster: m.poster, background: m.background, year: m.release_info.unwrap_or_default(), overview: m.description.unwrap_or_default() })
     }).collect();
-    Ok(Details { overview: text(&node["content"]["shortDescription"]), episodes, similar })
+    let genres = node["content"]["genres"].as_array().into_iter().flatten().filter_map(|g| Some((g["shortName"].as_str()?.into(), g["translation"].as_str()?.into()))).collect();
+    Ok(Details { overview: text(&node["content"]["shortDescription"]), episodes, similar, genres })
+}
+
+/// Semana y media: las series en emisión van sumando episodios.
+const AGE: i64 = 7 * 86_400;
+/// Lo mismo, pero lo ya pedido hace poco se lee del disco.
+pub async fn saved_details(client: &reqwest::Client, store: &crate::store::Store, imdb: &str, names: &[&str], series: bool, country: &str, language: &str) -> Result<Details> {
+    let key = format!("details:{country}:{language}:{imdb}");
+    let saved = store.cached(&key)?.and_then(|(b, age)| Some((serde_json::from_str::<Details>(&b).ok()?, age)));
+    // Las guardadas por versiones anteriores no tienen géneros.
+    if let Some((d, age)) = &saved && *age < if d.genres.is_empty() { 86_400 } else { AGE } { return Ok(d.clone()) }
+    match details(client, imdb, names, series, country, language).await {
+        Ok(d) => { store.save_cache(&key, &serde_json::to_string(&d)?)?; Ok(d) }
+        // Lo guardado, aunque sea viejo, es mejor que nada.
+        Err(e) => saved.map(|s| s.0).ok_or(e),
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -182,6 +220,17 @@ fn title(node: &Value) -> Option<Meta> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn by_country() {
+        let codes: HashSet<_> = PLATFORMS.iter().map(|p| p.0).collect();
+        assert_eq!(codes.len(), PLATFORMS.len());
+        assert_eq!([defaults("ES"), defaults("US"), defaults("IN"), defaults("XX")], [["nfx", "mxx", "sst", "atp"], ["nfx", "mxx", "hlu", "atp"], ["nfx", "jhs", "atp", "prv"], ["nfx", "mxx", "atp", "prv"]].map(|v| v.map(String::from).to_vec()));
+        // Nunca dos veces el mismo nombre en un país.
+        for c in ["ES", "US", "GB", "DE", "FR", "IT", "BR", "MX", "NL", "PL", "JP", "IN", "AU", "CA", "XX"] {
+            let names: Vec<_> = available(c).map(|i| PLATFORMS[i].1).collect();
+            assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len(), "{c}");
+        }
+    }
     fn node(kind: &str, id: &str) -> Value {
         json!({ "objectType": kind, "content": { "title": id, "originalReleaseYear": 2026, "posterUrl": "/poster/1/{profile}/x.{format}", "backdrops": [], "externalIds": { "imdbId": id, "tmdbId": "7" } } })
     }

@@ -28,6 +28,8 @@ sys-locale = "0.3"
 qrcode = { version = "0.15.0", default-features = false }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
+# Lector de pantalla. En Android, Slint aún no lo admite.
+slint = { workspace = true, features = ["accessibility"] }
 rfd = { version = "0.17", default-features = false }
 keyring = { version = "3", default-features = false, features = ["windows-native", "apple-native"] }
 

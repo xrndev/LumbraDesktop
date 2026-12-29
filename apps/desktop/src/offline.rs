@@ -131,6 +131,8 @@ impl App {
         }).collect();
         self.ui.global::<Downloads>().set_rows(model(rows));
     }
+    /// Quita de en medio una descarga terminada, con su archivo.
+    pub fn discard(&self, o: &Offline) { if erase(o).is_ok() { let _ = self.store.remove_offline(o.id); } }
     fn offline_at(&self, i: i32) -> Option<Offline> { let p = self.st.borrow().profile; self.store.offline(Some(p)).ok()?.into_iter().nth(i.max(0) as usize) }
     /// Reproduce la terminada; pausa o continúa la que no.
     pub fn pick_download(self: &Rc<Self>, i: i32) {
@@ -167,7 +169,7 @@ impl App {
         let profile = self.st.borrow().profile;
         for o in self.store.offline(Some(profile)).unwrap_or_default() {
             let seen = o.ready && self.store.progress(profile, &o.video).ok().flatten().is_some_and(|p| p.watched);
-            if seen && erase(&o).is_ok() { let _ = self.store.remove_offline(o.id); }
+            if seen { self.discard(&o) }
         }
     }
 

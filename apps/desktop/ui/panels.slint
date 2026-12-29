@@ -4,8 +4,10 @@ import { Icon, Chip, Field, Button, Spinner } from "widgets.slint";
 import { Browse, Services, Pin, Account, Config, Cast, Ui, CardMenu, Pair, Report } from "backend.slint";
 
 // Fondo oscuro con una tarjeta centrada. Pulsar fuera cierra.
-component Sheet inherits Rectangle {
+export component Sheet inherits Rectangle {
     in property <string> title;
+    // Lo que dice el lector de pantalla de lo elegido.
+    in property <string> spoken;
     in property <length> card-w: 460px; in property <length> card-h: 540px;
     // Medidas reales de la tarjeta, para lo que va dentro.
     out property <length> in-w: card.width; out property <length> in-h: card.height;
@@ -17,6 +19,7 @@ component Sheet inherits Rectangle {
     background: #000000b0;
     init => { if (root.takes-keys) { scope.focus(); } }
     scope := FocusScope {
+        accessible-role: groupbox; accessible-label: root.spoken == "" ? root.title : root.spoken; accessible-live-region: polite;
         key-pressed(e) => {
             if (e.text == Key.Escape || e.text == Key.Backspace || e.text == Key.Back) { root.close(); } else { root.key(e.text); }
             accept
@@ -35,6 +38,7 @@ export component OptionsPanel inherits Sheet {
     property <int> pick: Browse.current;
     property <length> row-h: 48px;
     title: @tr("Elige una opción");
+    spoken: Browse.options[root.pick];
     card-h: min(540px, 92px + Browse.options.length * root.row-h);
     function reveal() { list.content-y = min(0px, max(-root.pick * root.row-h + (list.visible-height - root.row-h) / 2, list.visible-height - Browse.options.length * root.row-h)); }
     init => { root.reveal(); }
@@ -61,7 +65,8 @@ export component OptionsPanel inherits Sheet {
 export component ServicesPanel inherits Sheet {
     property <int> pick;
     property <length> row-h: 54px;
-    title: @tr("Elegir plataformas");
+    title: Services.home ? @tr("Filas del inicio") : @tr("Elegir plataformas");
+    spoken: Services.rows[root.pick].name + ": " + (Services.rows[root.pick].has ? @tr("Activado") : @tr("Desactivado"));
     card-w: 540px;
     function reveal() { list.content-y = min(0px, max(-root.pick * root.row-h + (list.visible-height - root.row-h) / 2, list.visible-height - Services.rows.length * root.row-h)); }
     function shift(i: int, by: int) {
@@ -107,6 +112,7 @@ export component PinPanel inherits Sheet {
 export component CastPanel inherits Sheet {
     property <int> pick;
     title: @tr("Enviar a la tele");
+    spoken: Cast.rows[root.pick];
     card-h: 440px;
     close => { Cast.open = false; }
     key(t) => {
@@ -207,6 +213,7 @@ export component AccountPanel inherits Sheet {
 export component CardPanel inherits Sheet {
     property <int> pick;
     title: CardMenu.title;
+    spoken: CardMenu.actions[root.pick].name;
     card-w: 420px; card-h: 88px + CardMenu.actions.length * 50px;
     close => { CardMenu.open = false; }
     key(t) => {

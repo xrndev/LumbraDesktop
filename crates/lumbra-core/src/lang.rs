@@ -20,29 +20,144 @@ pub enum Lang {
     Chinese,
     Russian,
     Hindi,
+    Arabic,
+    Turkish,
+    Polish,
+    Dutch,
+    Swedish,
+    Danish,
+    Norwegian,
+    Finnish,
+    Icelandic,
+    Greek,
+    Czech,
+    Slovak,
+    Hungarian,
+    Romanian,
+    Bulgarian,
+    Croatian,
+    Serbian,
+    Slovenian,
+    Bosnian,
+    Macedonian,
+    Albanian,
+    Ukrainian,
+    Lithuanian,
+    Latvian,
+    Estonian,
+    Hebrew,
+    Persian,
+    Thai,
+    Vietnamese,
+    Indonesian,
+    Malay,
+    Filipino,
+    Tamil,
+    Telugu,
+    Malayalam,
+    Kannada,
+    Bengali,
+    Marathi,
+    Punjabi,
+    Urdu,
+    Catalan,
+    Basque,
+    Galician,
     /// "Multi" o "Dual" sin más detalle.
     Multi,
 }
 
+/// Lo que identifica a cada idioma. `words` y `upper` van sin tildes, como los deja `fold`.
+struct Info {
+    lang: Lang,
+    label: &'static str,
+    /// Nombre en su propio idioma.
+    name: &'static str,
+    /// Códigos de las pistas.
+    iso: &'static [&'static str],
+    /// Palabras que lo nombran en una fuente.
+    words: &'static [&'static str],
+    /// Abreviaturas que solo valen en mayúsculas: en minúsculas serían otra cosa.
+    upper: &'static [&'static str],
+    flags: &'static [&'static str],
+}
+const TABLE: &[Info] = &[
+    Info { lang: Lang::Castellano, label: "ES", name: "Castellano", iso: &[], words: &[], upper: &[], flags: &[] },
+    Info { lang: Lang::Latino, label: "LAT", name: "Latino", iso: &[], words: &[], upper: &[], flags: &[] },
+    Info { lang: Lang::EspanolSinConfirmar, label: "ES?", name: "Español", iso: &[], words: &[], upper: &[], flags: &[] },
+    Info { lang: Lang::English, label: "EN", name: "English", iso: &["en", "eng"], words: &[], upper: &[], flags: &["gb", "us", "au", "ie", "nz"] },
+    Info { lang: Lang::Portuguese, label: "PT", name: "Português", iso: &["pt", "por"], words: &[], upper: &[], flags: &["pt"] },
+    Info { lang: Lang::Brazilian, label: "PT-BR", name: "Português (Brasil)", iso: &["pob", "pb"], words: &[], upper: &[], flags: &["br"] },
+    Info { lang: Lang::French, label: "FR", name: "Français", iso: &["fr", "fra", "fre"], words: &[], upper: &[], flags: &["fr"] },
+    Info { lang: Lang::Italian, label: "IT", name: "Italiano", iso: &["it", "ita"], words: &[], upper: &[], flags: &["it"] },
+    Info { lang: Lang::German, label: "DE", name: "Deutsch", iso: &["de", "deu", "ger"], words: &[], upper: &[], flags: &["de", "at"] },
+    Info { lang: Lang::Japanese, label: "JA", name: "日本語", iso: &["ja", "jpn", "jp"], words: &["日本語"], upper: &[], flags: &["jp"] },
+    Info { lang: Lang::Korean, label: "KO", name: "한국어", iso: &["ko", "kor"], words: &["한국어"], upper: &[], flags: &["kr"] },
+    Info { lang: Lang::Chinese, label: "ZH", name: "中文", iso: &["zh", "zho", "chi", "zht", "zhe", "cht", "chs", "yue", "cmn"], words: &["中文", "国语", "粤语", "cantonese"], upper: &[], flags: &["cn", "tw", "hk"] },
+    Info { lang: Lang::Russian, label: "RU", name: "Русский", iso: &["ru", "rus"], words: &["русскии", "русский"], upper: &[], flags: &["ru"] },
+    Info { lang: Lang::Hindi, label: "HI", name: "हिन्दी", iso: &["hi", "hin"], words: &[], upper: &[], flags: &["in"] },
+    Info { lang: Lang::Arabic, label: "AR", name: "العربية", iso: &["ar", "ara"], words: &["arabic", "العربية"], upper: &["ARA"], flags: &["sa", "ae", "eg", "ma", "iq"] },
+    Info { lang: Lang::Turkish, label: "TR", name: "Türkçe", iso: &["tr", "tur"], words: &["turkish", "turkce", "dublaj"], upper: &["TR", "TUR"], flags: &["tr"] },
+    Info { lang: Lang::Polish, label: "PL", name: "Polski", iso: &["pl", "pol"], words: &["polish", "polski", "lektor", "pldub"], upper: &["PL"], flags: &["pl"] },
+    Info { lang: Lang::Dutch, label: "NL", name: "Nederlands", iso: &["nl", "nld", "dut"], words: &["dutch", "nederlands", "vlaams", "flemish"], upper: &["NL"], flags: &["nl"] },
+    Info { lang: Lang::Swedish, label: "SV", name: "Svenska", iso: &["sv", "swe"], words: &["swedish", "svenska"], upper: &["SWE"], flags: &["se"] },
+    Info { lang: Lang::Danish, label: "DA", name: "Dansk", iso: &["da", "dan"], words: &["danish", "dansk"], upper: &[], flags: &["dk"] },
+    Info { lang: Lang::Norwegian, label: "NO", name: "Norsk", iso: &["no", "nor", "nb", "nob", "nn", "nno"], words: &["norwegian", "norsk"], upper: &[], flags: &["no"] },
+    Info { lang: Lang::Finnish, label: "FI", name: "Suomi", iso: &["fi", "fin"], words: &["finnish", "suomi"], upper: &[], flags: &["fi"] },
+    Info { lang: Lang::Icelandic, label: "IS", name: "Íslenska", iso: &["is", "isl", "ice"], words: &["icelandic", "islenska"], upper: &[], flags: &["is"] },
+    Info { lang: Lang::Greek, label: "EL", name: "Ελληνικά", iso: &["el", "ell", "gre", "gr"], words: &["greek", "ελληνικα", "ελληνικά"], upper: &[], flags: &["gr", "cy"] },
+    Info { lang: Lang::Czech, label: "CS", name: "Čeština", iso: &["cs", "ces", "cze", "cz"], words: &["czech", "cestina", "cesky"], upper: &["CZ", "CZE"], flags: &["cz"] },
+    Info { lang: Lang::Slovak, label: "SK", name: "Slovenčina", iso: &["sk", "slk", "slo"], words: &["slovak", "slovencina", "slovensky"], upper: &["SK"], flags: &["sk"] },
+    Info { lang: Lang::Hungarian, label: "HU", name: "Magyar", iso: &["hu", "hun"], words: &["hungarian", "magyar"], upper: &["HUN"], flags: &["hu"] },
+    Info { lang: Lang::Romanian, label: "RO", name: "Română", iso: &["ro", "ron", "rum", "mo"], words: &["romanian", "romana"], upper: &[], flags: &["ro", "md"] },
+    Info { lang: Lang::Bulgarian, label: "BG", name: "Български", iso: &["bg", "bul"], words: &["bulgarian", "български"], upper: &[], flags: &["bg"] },
+    Info { lang: Lang::Croatian, label: "HR", name: "Hrvatski", iso: &["hr", "hrv"], words: &["croatian", "hrvatski"], upper: &[], flags: &["hr"] },
+    Info { lang: Lang::Serbian, label: "SR", name: "Srpski", iso: &["sr", "srp", "scc"], words: &["serbian", "srpski", "српски"], upper: &[], flags: &["rs"] },
+    Info { lang: Lang::Slovenian, label: "SL", name: "Slovenščina", iso: &["sl", "slv"], words: &["slovenian", "slovenscina"], upper: &[], flags: &["si"] },
+    Info { lang: Lang::Bosnian, label: "BS", name: "Bosanski", iso: &["bs", "bos"], words: &["bosnian", "bosanski"], upper: &[], flags: &["ba"] },
+    Info { lang: Lang::Macedonian, label: "MK", name: "Македонски", iso: &["mk", "mkd", "mac"], words: &["macedonian", "македонски"], upper: &[], flags: &["mk"] },
+    Info { lang: Lang::Albanian, label: "SQ", name: "Shqip", iso: &["sq", "sqi", "alb"], words: &["albanian", "shqip"], upper: &[], flags: &["al"] },
+    Info { lang: Lang::Ukrainian, label: "UK", name: "Українська", iso: &["uk", "ukr"], words: &["ukrainian", "українська", "украінська"], upper: &["UKR"], flags: &["ua"] },
+    Info { lang: Lang::Lithuanian, label: "LT", name: "Lietuvių", iso: &["lt", "lit"], words: &["lithuanian", "lietuviu"], upper: &[], flags: &["lt"] },
+    Info { lang: Lang::Latvian, label: "LV", name: "Latviešu", iso: &["lv", "lav"], words: &["latvian", "latviesu"], upper: &[], flags: &["lv"] },
+    Info { lang: Lang::Estonian, label: "ET", name: "Eesti", iso: &["et", "est"], words: &["estonian", "eesti"], upper: &[], flags: &["ee"] },
+    Info { lang: Lang::Hebrew, label: "HE", name: "עברית", iso: &["he", "heb", "iw"], words: &["hebrew", "עברית"], upper: &["HEB"], flags: &["il"] },
+    Info { lang: Lang::Persian, label: "FA", name: "فارسی", iso: &["fa", "fas", "per"], words: &["persian", "farsi", "فارسی"], upper: &[], flags: &["ir"] },
+    Info { lang: Lang::Thai, label: "TH", name: "ไทย", iso: &["th", "tha"], words: &["thai", "ไทย"], upper: &[], flags: &["th"] },
+    Info { lang: Lang::Vietnamese, label: "VI", name: "Tiếng Việt", iso: &["vi", "vie"], words: &["vietnamese", "vietsub"], upper: &["VIE"], flags: &["vn"] },
+    Info { lang: Lang::Indonesian, label: "ID", name: "Bahasa Indonesia", iso: &["id", "ind", "in"], words: &["indonesian"], upper: &[], flags: &["id"] },
+    Info { lang: Lang::Malay, label: "MS", name: "Bahasa Melayu", iso: &["ms", "msa", "may"], words: &["malay", "melayu"], upper: &[], flags: &["my"] },
+    Info { lang: Lang::Filipino, label: "TL", name: "Filipino", iso: &["tl", "tgl", "fil"], words: &["filipino", "tagalog"], upper: &[], flags: &["ph"] },
+    Info { lang: Lang::Tamil, label: "TA", name: "தமிழ்", iso: &["ta", "tam"], words: &["tamil"], upper: &["TAM"], flags: &[] },
+    Info { lang: Lang::Telugu, label: "TE", name: "తెలుగు", iso: &["te", "tel"], words: &["telugu"], upper: &["TEL"], flags: &[] },
+    Info { lang: Lang::Malayalam, label: "ML", name: "മലയാളം", iso: &["ml", "mal"], words: &["malayalam"], upper: &[], flags: &[] },
+    Info { lang: Lang::Kannada, label: "KN", name: "ಕನ್ನಡ", iso: &["kn", "kan"], words: &["kannada"], upper: &[], flags: &[] },
+    Info { lang: Lang::Bengali, label: "BN", name: "বাংলা", iso: &["bn", "ben"], words: &["bengali", "bangla"], upper: &[], flags: &["bd"] },
+    Info { lang: Lang::Marathi, label: "MR", name: "मराठी", iso: &["mr", "mar"], words: &["marathi"], upper: &[], flags: &[] },
+    Info { lang: Lang::Punjabi, label: "PA", name: "ਪੰਜਾਬੀ", iso: &["pa", "pan"], words: &["punjabi"], upper: &[], flags: &[] },
+    Info { lang: Lang::Urdu, label: "UR", name: "اردو", iso: &["ur", "urd"], words: &["urdu"], upper: &[], flags: &["pk"] },
+    Info { lang: Lang::Catalan, label: "CA", name: "Català", iso: &["ca", "cat"], words: &["catalan", "catala"], upper: &[], flags: &[] },
+    Info { lang: Lang::Basque, label: "EU", name: "Euskara", iso: &["eu", "eus", "baq"], words: &["basque", "euskara"], upper: &[], flags: &[] },
+    Info { lang: Lang::Galician, label: "GL", name: "Galego", iso: &["gl", "glg"], words: &["galician", "galego"], upper: &[], flags: &[] },
+    Info { lang: Lang::Multi, label: "MULTI", name: "Multi", iso: &[], words: &[], upper: &[], flags: &[] },
+];
+
 impl Lang {
-    pub fn label(self) -> &'static str {
-        use Lang::*;
+    fn info(self) -> &'static Info { TABLE.iter().find(|i| i.lang == self).expect("idioma sin ficha") }
+    pub fn label(self) -> &'static str { self.info().label }
+    /// Nombre del idioma en ese mismo idioma.
+    pub fn name(self) -> &'static str { self.info().name }
+    /// Los que se pueden elegir en los ajustes.
+    pub fn all() -> impl Iterator<Item = Lang> { TABLE.iter().map(|i| i.lang).filter(|l| !matches!(l, Lang::EspanolSinConfirmar | Lang::Multi)) }
+    /// Idioma de un código ISO de dos o tres letras. El español no sale: su variante necesita más datos.
+    pub fn from_iso(code: &str) -> Option<Lang> { TABLE.iter().find(|i| i.iso.contains(&code)).map(|i| i.lang) }
+    /// Puede ser el idioma pedido aunque la fuente no aclare la variante: "Spanish" para quien quiere
+    /// castellano, o "Portuguese" para quien quiere el de Brasil.
+    pub fn may_be(self, wanted: Lang) -> bool {
         match self {
-            Castellano => "ES",
-            Latino => "LAT",
-            EspanolSinConfirmar => "ES?",
-            English => "EN",
-            Portuguese => "PT",
-            Brazilian => "PT-BR",
-            French => "FR",
-            Italian => "IT",
-            German => "DE",
-            Japanese => "JA",
-            Korean => "KO",
-            Chinese => "ZH",
-            Russian => "RU",
-            Hindi => "HI",
-            Multi => "MULTI",
+            Lang::EspanolSinConfirmar => matches!(wanted, Lang::Castellano | Lang::Latino),
+            Lang::Portuguese => wanted == Lang::Brazilian,
+            _ => false,
         }
     }
 }
@@ -56,13 +171,21 @@ pub struct Languages {
 /// Minúsculas y sin tildes.
 pub fn fold(c: char) -> char {
     match c.to_lowercase().next().unwrap_or(c) {
-        'á' | 'à' | 'â' | 'ä' | 'ã' => 'a',
-        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'á' | 'à' | 'â' | 'ä' | 'ã' | 'ă' | 'ą' | 'å' => 'a',
+        'é' | 'è' | 'ê' | 'ë' | 'ě' | 'ę' => 'e',
         'í' | 'ì' | 'î' | 'ï' => 'i',
-        'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
-        'ú' | 'ù' | 'û' | 'ü' => 'u',
-        'ñ' => 'n',
-        'ç' => 'c',
+        'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ő' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' | 'ů' | 'ű' | 'ų' => 'u',
+        'ñ' | 'ń' | 'ň' => 'n',
+        'ç' | 'ć' | 'č' => 'c',
+        'ş' | 'ș' | 'ś' | 'š' => 's',
+        'ž' | 'ź' | 'ż' => 'z',
+        'ğ' => 'g',
+        'ı' => 'i',
+        'ł' => 'l',
+        'ř' => 'r',
+        'ť' | 'ț' => 't',
+        'ý' => 'y',
         c => c,
     }
 }
@@ -123,18 +246,7 @@ fn from_flag(code: [u8; 2]) -> Option<Lang> {
         // Los addons ponen esta bandera a cualquier "Spanish", también al latino.
         "es" => Lang::EspanolSinConfirmar,
         c if LATAM.contains(&c) => Lang::Latino,
-        "gb" | "us" => Lang::English,
-        "pt" => Lang::Portuguese,
-        "br" => Lang::Brazilian,
-        "fr" => Lang::French,
-        "it" => Lang::Italian,
-        "de" => Lang::German,
-        "jp" => Lang::Japanese,
-        "kr" => Lang::Korean,
-        "cn" | "tw" => Lang::Chinese,
-        "ru" => Lang::Russian,
-        "in" => Lang::Hindi,
-        _ => return None,
+        c => TABLE.iter().find(|i| i.flags.contains(&c))?.lang,
     })
 }
 
@@ -162,18 +274,22 @@ fn from_tokens(t: &[Token], i: usize) -> Option<(Lang, usize)> {
         "english" | "eng" | "ingles" => one(Lang::English),
         "en" if t[i].upper => one(Lang::English),
         "pt" | "por" | "portuguese" if next == "br" => Some((Lang::Brazilian, 2)),
+        "pt" if next == "pt" => Some((Lang::Portuguese, 2)),
         "ptbr" | "dublado" | "brazilian" => one(Lang::Brazilian),
         "portuguese" | "portugues" => one(Lang::Portuguese),
-        "french" | "francais" | "vff" | "vfq" | "truefrench" | "vf2" => one(Lang::French),
+        "fr" | "vf" if t[i].upper => one(Lang::French),
+        "french" | "francais" | "vff" | "vfq" | "truefrench" | "vf2" | "vfi" => one(Lang::French),
         "italian" | "ita" | "italiano" => one(Lang::Italian),
-        "german" | "deutsch" | "ger" => one(Lang::German),
+        "german" | "deutsch" | "ger" | "deu" => one(Lang::German),
         "japanese" | "jpn" => one(Lang::Japanese),
         "korean" | "kor" => one(Lang::Korean),
         "chinese" | "mandarin" => one(Lang::Chinese),
         "russian" | "rus" => one(Lang::Russian),
         "hindi" => one(Lang::Hindi),
         "multi" | "dual" if !next.starts_with("sub") => one(Lang::Multi),
-        _ => None,
+        // "CAT" a secas puede ser un gato: solo cuenta junto a otro idioma.
+        "cat" if t[i].upper && ["spa", "esp", "cast", "eng", "lat"].contains(&next) => one(Lang::Catalan),
+        _ => TABLE.iter().find(|f| f.words.contains(&word) || t[i].upper && f.upper.iter().any(|u| u.eq_ignore_ascii_case(word))).map(|f| (f.lang, 1)),
     }
 }
 
@@ -204,6 +320,10 @@ pub fn detect(text: &str, title: &str) -> Languages {
         match t[i].text.as_str() {
             "vose" | "subesp" => subs.push(Lang::EspanolSinConfirmar),
             "sublat" => subs.push(Lang::Latino),
+            "vostfr" | "subfrench" => subs.push(Lang::French),
+            "legendado" => subs.push(Lang::Brazilian),
+            "plsub" | "napisy" => subs.push(Lang::Polish),
+            "altyazili" | "altyazi" => subs.push(Lang::Turkish),
             "sub" | "subs" | "subtitles" | "subtitulado" | "subtitulos" | "subbed" => in_subs = true,
             "audio" | "dub" | "dubbed" | "audios" => in_subs = false,
             _ => {
@@ -231,7 +351,11 @@ pub fn detect(text: &str, title: &str) -> Languages {
     let mut audio = tidy(audio.into_iter().map(clear).collect());
     // Con las dos banderas hay latino y otro español sin aclarar; con una sola, manda lo que diga el nombre.
     let named = audio.contains(&Lang::Castellano) || audio.contains(&Lang::Latino) && !flagged.contains(&Lang::Latino);
+    // La bandera de la India acompaña a cualquiera de sus idiomas.
+    let indian = |l: &Lang| matches!(l, Lang::Tamil | Lang::Telugu | Lang::Malayalam | Lang::Kannada | Lang::Bengali | Lang::Marathi | Lang::Punjabi);
+    let named_indian = audio.iter().any(indian);
     for l in flagged {
+        if named_indian && l == Lang::Hindi { continue }
         if !(named && l == Lang::EspanolSinConfirmar) { audio.push(clear(l)) }
     }
     audio.sort();
@@ -318,17 +442,11 @@ pub fn track(code: &str, title: &str) -> Option<Lang> {
         "SPL" | "EA" => Some(Lang::Latino),
         "SPN" => Some(Lang::Castellano),
         "POB" | "PB" => Some(Lang::Brazilian),
-        "PT" | "POR" => Some(Lang::Portuguese),
-        "FR" | "FRA" | "FRE" => Some(Lang::French),
-        "IT" => Some(Lang::Italian),
-        "DE" | "DEU" => Some(Lang::German),
-        "JA" => Some(Lang::Japanese),
-        "KO" => Some(Lang::Korean),
-        "ZH" | "ZHO" | "CHI" => Some(Lang::Chinese),
-        "RU" => Some(Lang::Russian),
-        "HI" | "HIN" => Some(Lang::Hindi),
-        c if c.starts_with("EN-") => Some(Lang::English),
-        c => detect(c, "").audio.first().copied(),
+        "PT-BR" => Some(Lang::Brazilian),
+        c => {
+            let base = c.split('-').next().unwrap_or("").to_lowercase();
+            Lang::from_iso(&base).or_else(|| detect(c, "").audio.first().copied())
+        }
     }
     .or_else(|| from_title.first().copied())
 }
@@ -388,11 +506,24 @@ mod tests {
         audio("Dune.2021.SPANiSH.2160p.HMAX.WEB-DL.DDP5.1.Atmos.HDR.HEVC-dem3nt3\n👤 1 💾 20.74 GB ⚙️ 1337x\n🇪🇸", &[Castellano]);
         audio("En nombre de otro (2026) [Bluray 1080p][Esp]\n👤 90 💾 8.56 GB ⚙️ Wolfmax4k\n🇬🇧 / 🇪🇸", &[Castellano, English]);
         audio("Ray Gunn (2026) [Bluray 1080p][Esp].mkv", &[Castellano]);
-        audio("Dune (2021) (1080p WEBRip x264) (CAT-SPA-ENG-FR) (Multi-Subs)\n🇬🇧 / 🇪🇸 / 🇫🇷", &[Castellano, English, French]);
+        audio("Dune (2021) (1080p WEBRip x264) (CAT-SPA-ENG-FR) (Multi-Subs)\n🇬🇧 / 🇪🇸 / 🇫🇷", &[Castellano, English, French, Catalan]);
         audio("Dune.2021.2160p.x265.hdr.5.1-dual-lat-cinecalidad.re.mkv\nDual Audio / 🇲🇽", &[Latino, Multi]);
         audio("Dune.2021.2160p.BluRay.REMUX.DV.HDR.ENG.LATINO.CASTELLANO.HINDI.MP4-BEN.THE.MEN\n🇬🇧 / 🇪🇸 / 🇲🇽 / 🇮🇳", &[Castellano, Latino, English, Hindi]);
         // Sin pistas no se inventa nada.
         audio("Proxies.2026.MULTi.1080p.WEB.H265-YTO\n🇬🇧 / 🇪🇸", &[EspanolSinConfirmar, English, Multi]);
+    }
+
+    #[test]
+    fn any_language() {
+        for (t, l) in [("Dune.2021.POLISH.1080p", Polish), ("Diuna 2021 PL 1080p", Polish), ("Dune.2021.TR.Dublaj.1080p", Turkish), ("Дюна 2021 Русский", Russian), ("Dune 2021 Türkçe", Turkish),
+                       ("Dune 🇬🇷", Greek), ("Dune.2021.HUN.1080p", Hungarian), ("Dune 2021 Čeština", Czech), ("Dune 2021 SWEDISH", Swedish), ("Dune 日本語", Japanese), ("Dune.2021.NL.1080p", Dutch),
+                       ("Dune 2021 Tamil 🇮🇳", Tamil), ("Dune 🇮🇳", Hindi), ("Dune FR 1080p", French), ("Dune العربية", Arabic), ("Dune 2021 VFF", French)] { audio(t, &[l]) }
+        assert_eq!(detect("Dune.VOSTFR.1080p", ""), Languages { audio: vec![], subtitles: vec![French] });
+        // Las abreviaturas en minúsculas son palabras de cualquier idioma.
+        for t in ["the cat returns 2002", "tel aviv on fire", "no country 2007", "Dan in Real Life", "Finding Nemo 2003"] { audio(t, &[]) }
+        for (c, l) in [("pol", Polish), ("tr", Turkish), ("nb", Norwegian), ("ara", Arabic), ("cze", Czech), ("uk", Ukrainian), ("fil", Filipino), ("cat", Catalan), ("zh-Hans", Chinese), ("pt-BR", Brazilian), ("fr-CA", French), ("id", Indonesian)] { assert_eq!(track(c, ""), Some(l), "{c}") }
+        for l in Lang::all() { assert!(!l.name().is_empty() && l.info().lang == l) }
+        assert!(Portuguese.may_be(Brazilian) && EspanolSinConfirmar.may_be(Latino) && !Latino.may_be(Castellano));
     }
 
     #[test]

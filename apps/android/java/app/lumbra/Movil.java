@@ -97,6 +97,9 @@ public final class Movil {
 
     /** Abre la cámara para leer el código de otro dispositivo. */
     public static void escanea(Activity a, String texto) { a.startActivity(new Intent(a, Escaner.class).putExtra("texto", texto)); }
+    public static boolean dicta(Context c) { return Voz.hay(c); }
+    /** Escucha una búsqueda. idioma: como es-ES. */
+    public static void escucha(Activity a, String idioma) { a.startActivity(new Intent(a, Voz.class).putExtra("texto", idioma)); }
     public static void comparte(Activity a, String texto) {
         a.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto), null));
     }

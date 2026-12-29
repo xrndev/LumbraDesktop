@@ -122,6 +122,8 @@ impl Device for Phone {
     fn install(&self, path: &str) { self.with_text("instala", path) }
     fn scan(&self, help: &str) { self.with_text("escanea", help) }
     fn share(&self, text: &str) { self.with_text("comparte", text) }
+    fn can_listen(&self) -> bool { java(&self.0, |(env, class, activity)| env.call_static_method(class, jni_str!("dicta"), jni_sig!("(Landroid/content/Context;)Z"), &[activity.into()])?.z()) }
+    fn listen(&self, language: &str) { self.with_text("escucha", language) }
 }
 
 // ---- Lo que Java pide a Rust ----
@@ -161,6 +163,8 @@ extern "system" fn Java_app_lumbra_Escaner_lee<'a>(mut env: EnvUnowned<'a>, _cla
         Ok(image.detect_grids().iter().filter_map(|g| g.decode().ok()).any(|(_, text)| device::scanned(&text)))
     }).resolve::<jni::errors::LogErrorAndDefault>()
 }
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_lumbra_Voz_oye<'a>(_env: EnvUnowned<'a>, _class: JClass<'a>, text: JString<'a>) { device::heard(&text.to_string()) }
 /// Título y detalle de cada episodio nuevo, seguidos.
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_lumbra_Avisos_novedades<'a>(mut env: EnvUnowned<'a>, _class: JClass<'a>, dir: JString<'a>) -> JObjectArray<'a, JString<'a>> {

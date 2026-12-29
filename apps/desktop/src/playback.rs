@@ -359,7 +359,7 @@ impl App {
     pub fn sought_by(&self, by: f64) { if let Some(p) = &mut self.st.borrow_mut().playing { p.goal = Some((Instant::now(), p.reached() + by)) } }
 
     // ---- Cabeceras, créditos y episodio siguiente ----
-    /// Tramos del archivo; si no los trae, se preguntan fuera.
+    /// Tramos del archivo; los que le falten se preguntan fuera.
     fn find_segments(self: &Rc<Self>) {
         if self.st.borrow().settings.skip == Skip::Off { return }
         let v: serde_json::Value = self.player.get("chapter-list").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
@@ -371,12 +371,12 @@ impl App {
             let Some(p) = &mut st.playing else { return };
             p.segments = own.clone();
             // Las pruebas de otros vídeos no tienen episodio ni id que consultar.
-            p.wanted.episode().filter(|_| own.is_empty()).map(|e| (p.wanted.meta.id.clone(), p.wanted.meta.tmdb_id, e, p.wanted.video().to_string()))
+            p.wanted.episode().filter(|_| ![Kind::Intro, Kind::Recap, Kind::Credits].iter().all(|k| own.iter().any(|s| s.kind == *k))).map(|e| (p.wanted.meta.id.clone(), p.wanted.meta.tmdb_id, e, p.wanted.video().to_string()))
         };
         let Some((id, tmdb, (season, episode), video)) = ask else { return };
         let http = self.http.clone();
-        self.task(async move { skip::fetch(&http, &id, tmdb, season, episode).await }, move |a, r| match r {
-            Ok(v) => if let Some(p) = &mut a.st.borrow_mut().playing && p.wanted.video() == video { p.segments = v },
+        self.task(async move { skip::fetch(&http, &id, tmdb, season, episode, duration).await }, move |a, r| match r {
+            Ok(v) => if let Some(p) = &mut a.st.borrow_mut().playing && p.wanted.video() == video { p.segments = skip::complete(own, v) },
             Err(e) => note!("cabeceras: {e}"),
         });
     }
@@ -393,7 +393,7 @@ impl App {
             let now = found.iter().find(|s| s.kind != Kind::Credits && t >= s.start && t < s.end - 1.0);
             let label = now.map_or(SharedString::default(), |n| if n.kind == Kind::Intro { s.get_skip_intro() } else { s.get_skip_recap() });
             if g.get_skip() != label { g.set_skip(label) }
-            if let Some(n) = now && skip == Skip::Auto && !p.jumped.contains(&n.start) { p.jumped.push(n.start); jump = Some(n.end) }
+            if let Some(n) = now && skip == Skip::Auto && !p.jumped.contains(&n.start) { p.jumped.push(n.start); jump = Some((n.end, if n.kind == Kind::Intro { s.get_skipped() } else { s.get_skipped_recap() })) }
 
             // Unos créditos con escena detrás no cierran el episodio.
             let credits = found.iter().find(|s| s.kind == Kind::Credits && p.duration - s.end < 30.0).map(|s| s.start);
@@ -411,7 +411,7 @@ impl App {
             if !p.ahead && !p.stay && p.duration > 60.0 && p.wanted.next().is_some() && (p.duration - t < 240.0 || t > p.duration * 0.85) { p.ahead = true; ahead = true }
             if t > 20.0 && !p.listening && p.spanish.is_none() && p.source.is_some() { p.listening = true; voice = true }
         }
-        if let Some(end) = jump { let _ = self.player.seek_to(end); self.say(s.get_skipped()) }
+        if let Some((end, text)) = jump { let _ = self.player.seek_to(end); self.say(text) }
         if ahead && !go { self.prepare_next() }
         if go { self.play_next() } else if voice { self.listen(false) }
     }
@@ -572,6 +572,7 @@ impl App {
         self.st.borrow_mut().playing = None;
         let _ = self.player.stop();
         self.clean_downloads();
+        self.keep_ready();
         self.save_settings();
         self.sync_trakt(false);
     }
@@ -725,11 +726,11 @@ fn extract(url: &str, headers: &[String], aid: &str, start: f64, wav: &std::path
     end.map_or(Ok(()), |e| Err(Error::Data(e)))
 }
 
-/// Mejor pista para los idiomas pedidos. Un "español" sin variante sirve si no hay nada más preciso;
+/// Mejor pista para los idiomas pedidos. Un "español" o "portugués" sin variante sirve si no hay nada más preciso;
 /// la variante contraria no se elige nunca por su cuenta.
 fn best(tracks: &[Option<Lang>], wanted: &[Lang]) -> Option<usize> {
     wanted.iter().find_map(|w| tracks.iter().position(|t| *t == Some(*w))).or_else(|| {
-        wanted.iter().any(|w| matches!(w, Lang::Castellano | Lang::Latino)).then(|| tracks.iter().position(|t| *t == Some(Lang::EspanolSinConfirmar)))?
+        tracks.iter().position(|t| t.is_some_and(|t| wanted.iter().any(|w| t.may_be(*w))))
     })
 }
 
