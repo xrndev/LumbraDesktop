@@ -2,7 +2,7 @@
 
 *You can also write issues and pull requests in English.*
 
-Todo Lumbra está en este repositorio: Windows, Android, Android TV, Fire TV y el servidor. Un mismo cambio llega a todas las plataformas.
+Todo Lumbra está en este repositorio: Windows, Linux, macOS, Android, Android TV, Fire TV y el servidor. Un mismo cambio llega a todas las plataformas.
 
 ## Antes de empezar
 

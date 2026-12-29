@@ -30,7 +30,7 @@ public final class Portada extends AppWidgetProvider {
         if (m != null) for (int id : m.getAppWidgetIds(new ComponentName(c, Portada.class))) pinta(c, m, id);
     }
 
-    /** Primera línea, el título; segunda, qué decir si no hay nada; después, una obra por línea: avance, título y lo que recibe Abre. */
+    /** Primera línea, el título; segunda, qué decir si no hay nada; después, una obra por línea: tanto por ciento, posición y duración en milisegundos, título y lo que recibe Abre. */
     private static void pinta(Context c, AppWidgetManager m, int id) {
         File dir = new File(c.getFilesDir(), "widget");
         List<String> v;
@@ -48,16 +48,16 @@ public final class Portada extends AppWidgetProvider {
         int caben = Math.max(1, Math.min(MAX, Math.round((ancho - 20) / (alto / 1.5f + 8))));
         int hay = 0;
         for (int i = 0; i < MAX; i++) {
-            String[] p = i + 2 < v.size() && i < caben ? v.get(i + 2).split("\t", 3) : new String[0];
+            String[] p = i + 2 < v.size() && i < caben ? v.get(i + 2).split("\t", 5) : new String[0];
             int caja = de(r, "id", "obra" + i);
-            w.setViewVisibility(caja, p.length == 3 ? View.VISIBLE : i < caben ? View.INVISIBLE : View.GONE);
-            if (p.length < 3) continue;
+            w.setViewVisibility(caja, p.length == 5 ? View.VISIBLE : i < caben ? View.INVISIBLE : View.GONE);
+            if (p.length < 5) continue;
             hay++;
             w.setImageViewBitmap(de(r, "id", "foto" + i), BitmapFactory.decodeFile(new File(dir, i + ".jpg").getPath()));
-            w.setContentDescription(de(r, "id", "foto" + i), p[1]);
+            w.setContentDescription(de(r, "id", "foto" + i), p[3]);
             w.setProgressBar(de(r, "id", "avance" + i), 100, Integer.parseInt(p[0]), false);
             w.setViewVisibility(de(r, "id", "avance" + i), p[0].equals("0") ? View.GONE : View.VISIBLE);
-            Intent abre = new Intent(c, Abre.class).setData(Uri.parse("lumbra-widget:" + i)).putExtra("obra", p[2]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Intent abre = new Intent(c, Abre.class).setData(Uri.parse("lumbra-widget:" + i)).putExtra("obra", p[4]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             w.setOnClickPendingIntent(caja, PendingIntent.getActivity(c, i + 1, abre, fijo));
         }
         w.setViewVisibility(de(r, "id", "vacio"), hay == 0 ? View.VISIBLE : View.GONE);

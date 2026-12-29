@@ -1,0 +1,76 @@
+# Paquetes de Linux y macOS. Se piden a mano en Actions; el resultado se descarga de la propia ejecución.
+name: Paquetes
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+    branches: ['paquetes/**']
+permissions:
+  contents: read
+jobs:
+  linux:
+    # La más antigua disponible: lo compilado aquí vale también en las posteriores.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: paquete-linux-${{ hashFiles('Cargo.lock') }}
+      - run: rustup update stable && rustup default stable
+      - run: sudo apt-get update -q && sudo apt-get install -qy libfontconfig1-dev libxkbcommon-dev
+      - run: sh scripts/paquete-linux.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: target/paquetes/*.deb, if-no-files-found: error }
+  # Se instala en otra máquina y se abre un vídeo, para comprobar que no falta nada.
+  linux-prueba:
+    needs: linux
+    strategy:
+      matrix: { os: [ubuntu-22.04, ubuntu-24.04] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: linux }
+      - run: sudo apt-get update -q && sudo apt-get install -qy ./*.deb xvfb imagemagick ffmpeg
+      - run: |
+          ffmpeg -v error -f lavfi -i testsrc2=s=1280x720:d=40 -f lavfi -i sine=d=40 -c:v libx264 -pix_fmt yuv420p video.mp4
+          export LUMBRA_DATA=$PWD/datos LUMBRA_REGISTRO=$PWD/mpv.log
+          xvfb-run -s '-screen 0 1400x900x24' sh -c 'lumbra video.mp4 2> errores.txt & sleep 15; import -window root video.png; kill -0 $! && kill $!'
+          cat errores.txt; grep -i 'VO:\|error' mpv.log | head
+          xvfb-run -s '-screen 0 1400x900x24' sh -c 'lumbra & sleep 12; import -window root inicio.png; kill -0 $! && kill $!'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'capturas-${{ matrix.os }}', path: '*.png' }
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: paquete-mac-${{ hashFiles('Cargo.lock') }}
+      - run: rustup update stable && rustup default stable
+      - run: brew install -q mpv dylibbundler
+      - run: sh scripts/paquete-mac.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: target/paquetes/*.zip, if-no-files-found: error }
+  # Sin Homebrew de por medio: solo vale lo que va dentro de la aplicación.
+  mac-prueba:
+    needs: mac
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: mac }
+      - run: |
+          ls /opt/homebrew/lib/libmpv* 2>/dev/null && exit 1
+          ditto -x -k *.zip .
+          export LUMBRA_DATA=$PWD/datos LUMBRA_REGISTRO=$PWD/mpv.log
+          Lumbra.app/Contents/MacOS/lumbra 2> errores.txt & sleep 20
+          screencapture -x inicio.png; cat errores.txt; kill -0 $! && kill $!
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: capturas-mac, path: '*.png' }

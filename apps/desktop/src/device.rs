@@ -47,6 +47,12 @@ pub trait Device: Send + Sync {
     /// Abre la cámara para leer el código de otro equipo. `help`: qué se le dice al usuario.
     fn scan(&self, help: &str);
     fn share(&self, text: &str);
+    /// Deja elegir un fichero; una copia llega a `picked`.
+    fn pick(&self);
+    /// Fotogramas por segundo que conviene a la pantalla; cero, los de siempre.
+    fn rate(&self, fps: f32);
+    /// Nombre del aparato, para reconocerlo desde otro.
+    fn name(&self) -> String;
     /// Hay con qué dictar.
     fn can_listen(&self) -> bool;
     /// Escucha una búsqueda. `language`: como "es-ES".
@@ -66,8 +72,19 @@ pub fn set(on: bool) {
     // SAFETY: función del sistema sin punteros.
     unsafe { SetThreadExecutionState(if on { CONTINUOUS | SYSTEM | DISPLAY } else { CONTINUOUS }); }
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
 pub fn set(on: bool) { with(|d| d.keep_on(on)) }
+/// En Linux y macOS lo hace un programa del sistema, que termina solo si Lumbra se cierra.
+#[cfg(not(any(windows, target_os = "android")))]
+pub fn set(on: bool) {
+    static HELPER: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
+    let mut held = HELPER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if on == held.is_some() { return }
+    if let Some(mut c) = held.take() { let _ = c.kill(); let _ = c.wait(); return }
+    let id = std::process::id().to_string();
+    let args: Vec<&str> = if cfg!(target_os = "macos") { vec!["caffeinate", "-d", "-w", &id] } else { vec!["systemd-inhibit", "--what=idle", "--who=Lumbra", "--why=Lumbra", "tail", "-f", "/dev/null", "--pid", &id] };
+    *held = std::process::Command::new(args[0]).args(&args[1..]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().ok();
+}
 
 // En una tele no hay nada que girar ni barras que esconder.
 pub fn screen(to: Screen) { if touch() { with(|d| d.screen(to)) } }
@@ -92,6 +109,17 @@ pub fn open(line: &str) {
 }
 pub fn wanted() -> Option<String> { WANTED.lock().ok()?.take() }
 pub fn scan(help: &str) { with(|d| d.scan(help)) }
+#[cfg(target_os = "android")]
+pub fn pick() { with(|d| d.pick()) }
+#[cfg(not(windows))]
+pub fn rate(fps: f32) { with(|d| d.rate(fps)) }
+/// La copia de lo elegido con `pick`. Desde cualquier hilo.
+pub fn picked(path: &str) { let path = std::path::PathBuf::from(path); let _ = slint::invoke_from_event_loop(move || crate::app::with(|a| a.import_file(path, true))); }
+/// Fuera de Android, el del equipo.
+pub fn name() -> String {
+    DEVICE.get().map(|d| d.name()).or_else(|| std::env::var("COMPUTERNAME").ok()).or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Lumbra".into())
+}
 pub fn share(text: &str) { with(|d| d.share(text)) }
 pub fn can_listen() -> bool { DEVICE.get().is_some_and(|d| d.can_listen()) }
 pub fn listen(language: &str) { with(|d| d.listen(language)) }

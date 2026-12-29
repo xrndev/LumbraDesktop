@@ -98,7 +98,7 @@ export component ServicesPanel inherits Sheet {
 
 export component PinPanel inherits Sheet {
     title: Pin.title;
-    card-w: 420px; card-h: 220px; takes-keys: false;
+    card-w: 480px; card-h: 220px; takes-keys: false;
     close => { Pin.open = false; }
     init => { field.take(); }
     Text { x: 28px; y: 66px; width: root.in-w - 56px; text: Pin.error != "" ? Pin.error : Pin.hint; color: Pin.error != "" ? Theme.ember : Theme.muted; font-size: 15px; wrap: word-wrap; }
@@ -233,7 +233,7 @@ export component CardPanel inherits Sheet {
 // Pasar lo de un equipo a otro. Pasos: 0 enseñar el código, 1 leerlo o escribirlo, 2 elegir qué se copia.
 export component PairPanel inherits Sheet {
     property <int> pick;
-    title: Pair.step == 0 ? @tr("Pasar a otro dispositivo") : @tr("Traer de otro dispositivo");
+    title: Pair.linking ? @tr("Mando a distancia") : Pair.step == 0 ? @tr("Pasar a otro dispositivo") : @tr("Traer de otro dispositivo");
     card-w: Pair.step == 0 ? 440px : 480px;
     card-h: Pair.step == 0 ? 540px : Pair.step == 1 ? (Ui.mobile ? 334px : 262px) : 330px;
     takes-keys: Pair.step != 1;
@@ -255,9 +255,9 @@ export component PairPanel inherits Sheet {
     if root.step == 0: Text { y: 84px + root.side; text: Pair.code; color: Theme.gold; font-size: 25px; font-weight: 800; letter-spacing: 1px; }
     if root.step == 0: Text {
         x: 28px; y: 126px + root.side; width: root.in-w - 56px; height: root.in-h - self.y - 16px; wrap: word-wrap; overflow: elide; horizontal-alignment: center; color: Theme.muted; font-size: 14px;
-        text: @tr("En el otro, abre Lumbra, entra en Ajustes y pulsa «Traer de otro dispositivo». Escanea este código o escríbelo. Los dos tienen que estar en la misma red.");
+        text: Pair.linking ? @tr("En el móvil, abre Lumbra, entra en «Más» y pulsa «Mando a distancia». Escanea este código o escríbelo. Los dos tienen que estar en la misma red.") : @tr("En el otro, abre Lumbra, entra en Ajustes y pulsa «Traer de otro dispositivo». Escanea este código o escríbelo. Los dos tienen que estar en la misma red.");
     }
-    if root.step == 1: Text { x: 28px; y: 64px; width: root.in-w - 56px; height: 62px; wrap: word-wrap; overflow: elide; color: Theme.muted; font-size: 14px; text: @tr("En el que ya usas, entra en Ajustes y pulsa «Pasar a otro dispositivo». Los dos tienen que estar en la misma red."); }
+    if root.step == 1: Text { x: 28px; y: 64px; width: root.in-w - 56px; height: 62px; wrap: word-wrap; overflow: elide; color: Theme.muted; font-size: 14px; text: Pair.linking ? @tr("En la tele o el ordenador, abre Lumbra, entra en Ajustes y pulsa «Usar el móvil como mando de este».") : @tr("En el que ya usas, entra en Ajustes y pulsa «Pasar a otro dispositivo». Los dos tienen que estar en la misma red."); }
     if root.step == 1 && Ui.mobile: Button { x: 24px; y: 132px; width: root.in-w - 48px; height: 52px; primary: true; text: @tr("Escanear con la cámara"); clicked => { Pair.scan(); } }
     field := Field {
         visible: root.step == 1; x: 24px; y: Ui.mobile ? 200px : 132px; width: root.in-w - 48px; placeholder: Ui.mobile ? @tr("O escribe el código") : @tr("Escribe el código");

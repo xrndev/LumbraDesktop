@@ -568,7 +568,7 @@ impl App {
     }
     fn use_source(self: &Rc<Self>, url: &str, wanted: Wanted, found: Found, save: bool) {
         if !save {
-            { let st = &mut *self.st.borrow_mut(); st.resume_at = st.playing.as_ref().filter(|p| p.wanted.video() == wanted.video()).map(|p| p.position()) }
+            { let st = &mut *self.st.borrow_mut(); if let Some(p) = st.playing.as_ref().filter(|p| p.wanted.video() == wanted.video()) { st.resume_at = Some((wanted.video().into(), p.position())) } }
             self.play(url, wanted, Some(found));
             let changed = { let s = &self.st.borrow().sources; s.alone && !s.tried.is_empty() };
             if changed { self.say(self.ui.global::<Str>().get_source_changed()) }

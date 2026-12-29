@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Que los avisos de episodios sigan tras reiniciar. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- «Seguir viendo» en la portada de Android TV. -->
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
     <!-- Solo para leer el código de otro dispositivo, y se pide al usarlo. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -35,8 +37,9 @@
         </activity>
         <activity android:name=".Escaner" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".Voz" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <!-- Widget de «Seguir viendo» y quien abre lo que se pulsa en él. -->
-        <activity android:name=".Abre" android:exported="false" android:taskAffinity="" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".Elige" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Widget de «Seguir viendo» y quien abre lo que se pulsa en él. La portada de la tele necesita que se pueda llamar desde fuera. -->
+        <activity android:name=".Abre" android:exported="true" android:taskAffinity="" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver android:name=".Portada" android:exported="false" android:label="Lumbra">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget" />

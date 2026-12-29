@@ -1,6 +1,5 @@
 //! Ver juntos a distancia: manda el último que toca algo, y los demás le siguen.
 use crate::app::{App, model};
-use crate::shelf::Card;
 use crate::*;
 use lumbra_core::Error;
 use lumbra_core::sync::Client;
@@ -26,7 +25,11 @@ struct Live {
     followed: String,
 }
 #[derive(Default)]
-pub struct Together { live: RefCell<Option<Live>>, epoch: std::cell::Cell<u64>, /** Vídeo que abrir cuando esté lista su ficha. */ wish: RefCell<Option<String>> }
+pub struct Together { live: RefCell<Option<Live>>, epoch: std::cell::Cell<u64>, /** Vídeo que abrir cuando esté lista su ficha. */ wish: RefCell<Option<(String, Option<f64>)>> }
+impl Together {
+    /// `at`: segundo por el que empezar.
+    pub fn wish(&self, video: String, at: Option<f64>) { *self.wish.borrow_mut() = Some((video, at)) }
+}
 
 fn clock(s: f64) -> String { let s = s.max(0.0) as u64; if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) } }
 
@@ -146,18 +149,14 @@ impl App {
         if let Some(l) = self.together.live.borrow_mut().as_mut() { l.followed = s.show.video.clone() }
         let next = self.st.borrow().playing.as_ref().and_then(|p| Some(p.wanted.meta.videos[p.wanted.next()?].id == s.show.video)).unwrap_or(false);
         if next && self.page() == Page::Player { self.play_next(); return }
-        if self.page() == Page::Player { self.close_player() }
-        if self.st.borrow().locked { return }
         self.ui.global::<Room>().set_open(false);
-        self.go(Page::Home);
-        *self.together.wish.borrow_mut() = Some(s.show.video);
-        self.open_item(Card { id: s.show.id, kind: s.show.kind, name: s.show.name, poster: s.show.poster, ..Default::default() });
+        self.open_show(s.show, None);
     }
     /// La ficha abierta ya tiene sus episodios: se empieza el que ve la sala.
     pub fn play_wish(self: &Rc<Self>) {
-        let Some(video) = self.together.wish.take() else { return };
+        let Some((video, at)) = self.together.wish.take() else { return };
         let found = self.st.borrow().open.as_ref().and_then(|o| if o.meta.id == video { Some(None) } else { o.meta.videos.iter().position(|v| v.id == video).map(Some) });
-        match found { Some(index) => self.watch(index, true), None => self.say(self.ui.global::<Str>().get_nothing()) }
+        match found { Some(index) => { self.st.borrow_mut().resume_at = at.map(|a| (video, a)); self.watch(index, true) } None => self.say(self.ui.global::<Str>().get_nothing()) }
     }
     fn room_seek(&self, to: f64) {
         if let Some(l) = self.together.live.borrow_mut().as_mut() { l.fixed = Instant::now() }

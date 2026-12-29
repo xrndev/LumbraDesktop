@@ -33,6 +33,11 @@ slint = { workspace = true, features = ["accessibility"] }
 rfd = { version = "0.17", default-features = false }
 keyring = { version = "3", default-features = false, features = ["windows-native", "apple-native"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Claves en el almacén del escritorio (GNOME, KDE) y ventanas de ficheros del sistema.
+keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust", "vendored"] }
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+
 [target.'cfg(target_os = "android")'.dependencies]
 webbrowser = "1"
 
@@ -44,3 +49,4 @@ winresource = "0.1"
 
 [target."cfg(windows)".dependencies]
 tauri-winrt-notification = "0.9.0"
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }

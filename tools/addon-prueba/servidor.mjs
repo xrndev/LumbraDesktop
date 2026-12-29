@@ -1,6 +1,6 @@
 // Addon local de prueba: fuentes inventadas que sirven un vídeo propio. Uso: node servidor.mjs <vídeo> [puerto]
 // LENTO=<bytes por segundo> frena el vídeo, para ver avanzar una descarga.
-// FALLA=1,3 hace que esas fuentes no se abran, y CORTA=3 que se queden a mitad. Cada petición de vídeo se escribe en pantalla.
+// SRT=<fichero> pone esos subtítulos en inglés, y FALLA=1,3 hace que esas fuentes no se abran, y CORTA=3 que se queden a mitad. Cada petición de vídeo se escribe en pantalla.
 import { Transform } from 'node:stream';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -24,6 +24,7 @@ http.createServer((q, r) => {
   if (q.url.startsWith('/stream/')) console.log('fuentes', q.url);
   if (q.url.startsWith('/stream/')) return json({ streams });
   if (q.url.startsWith('/subtitles/')) return json({ subtitles: [{ id: 1, url: `${base}/lat.srt`, lang: 'spl' }, { id: 2, url: `${base}/cas.srt`, lang: 'spn' }, { id: 3, url: `${base}/eng.srt`, lang: 'eng' }] });
+  if (q.url.endsWith('eng.srt') && process.env.SRT) return r.end(fs.readFileSync(process.env.SRT));
   if (q.url.endsWith('.srt')) return r.end(srt(q.url.includes('lat') ? 'Subtítulo latino' : q.url.includes('cas') ? 'Subtítulo castellano: ñ á ¿?' : 'English subtitle'));
   if (q.url.startsWith('/video')) {
     if (q.headers['x-prueba'] !== 'si') { r.statusCode = 403; return r.end(); }

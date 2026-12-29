@@ -101,7 +101,7 @@ impl App {
 
     // ---- Filas calculadas del inicio ----
     /// Cambia una fila solo si trae algo distinto: así no se recargan sus carátulas.
-    fn put_row(self: &Rc<Self>, slot: usize, epoch: u64, row: Row) {
+    pub fn put_row(self: &Rc<Self>, slot: usize, epoch: u64, row: Row) {
         {
             let st = &mut *self.st.borrow_mut();
             if st.home_epoch != epoch { return }

@@ -13,12 +13,12 @@ use std::time::Duration;
 
 /// Qué hacer cuando se escriba el PIN.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Ask { Enter(i64), New(i64), Clear(i64), Remove(i64), Kids(i64) }
+pub enum Ask { Enter(i64), New(i64), Clear(i64), Remove(i64), Kids(i64), /** Más tiempo para un perfil infantil. */ More }
 
 /// Repositorio de GitHub con las versiones publicadas, "dueño/nombre". Se fija al compilar.
 const REPO: Option<&str> = option_env!("LUMBRA_REPO");
 /// Final del nombre del fichero publicado para este aparato.
-const PACKAGE: &str = if cfg!(not(target_os = "android")) { "-x64.exe" } else if cfg!(target_arch = "aarch64") { "-arm64-v8a.apk" } else if cfg!(target_arch = "x86_64") { "-x86_64.apk" } else { "-armeabi-v7a.apk" };
+const PACKAGE: &str = if cfg!(target_os = "macos") { "-macos-arm64.zip" } else if cfg!(target_os = "linux") { "-amd64.deb" } else if cfg!(not(target_os = "android")) { "-x64.exe" } else if cfg!(target_arch = "aarch64") { "-arm64-v8a.apk" } else if cfg!(target_arch = "x86_64") { "-x86_64.apk" } else { "-armeabi-v7a.apk" };
 /// Copia puesta por el instalador: se puede actualizar sola al cerrar.
 fn installed() -> bool { cfg!(windows) && std::env::current_exe().is_ok_and(|p| p.with_file_name("desinstalar.exe").is_file()) }
 
@@ -62,6 +62,7 @@ impl App {
     pub fn edit_profile(self: &Rc<Self>, i: usize, action: i32) {
         if !self.may_edit() { return }
         let Some(p) = self.profile_at(i) else { return };
+        if action == 3 { if p.kids { self.turn_limit(p.id); self.show_profiles() } return }
         let what = match action { 0 if p.locked => Ask::Clear(p.id), 0 => Ask::New(p.id), 1 => Ask::Kids(p.id), _ => Ask::Remove(p.id) };
         if p.id == 1 && matches!(what, Ask::Kids(_) | Ask::Remove(_)) { return }
         if p.locked || matches!(what, Ask::New(_)) { self.ask(what, &p.name) } else { self.apply_ask(what) }
@@ -73,8 +74,11 @@ impl App {
             if !(4..=8).contains(&pin.len()) || !pin.bytes().all(|b| b.is_ascii_digit()) { g.set_error(t.get_pin_rule()); return }
             if let Err(e) = self.store.set_pin(id, pin) { self.say(e.to_string().into()) }
         } else {
-            let (Ask::Enter(id) | Ask::New(id) | Ask::Clear(id) | Ask::Remove(id) | Ask::Kids(id)) = what;
-            if !self.store.check_pin(id, pin).unwrap_or(false) { g.set_error(t.get_pin_bad()); return }
+            let good = match what {
+                Ask::Enter(id) | Ask::Clear(id) | Ask::Remove(id) | Ask::Kids(id) => self.store.check_pin(id, pin).unwrap_or(false),
+                _ => self.grown_up(pin),
+            };
+            if !good { g.set_error(t.get_pin_bad()); return }
         }
         self.st.borrow_mut().ask = None;
         g.set_open(false);
@@ -84,6 +88,7 @@ impl App {
         match what {
             Ask::Enter(id) => { self.enter(id); return }
             Ask::New(_) => {}
+            Ask::More => { self.give_time(); return }
             Ask::Clear(id) => { let _ = self.store.set_pin(id, ""); }
             Ask::Kids(id) => {
                 let list = self.store.profiles().unwrap_or_default();
@@ -124,6 +129,10 @@ impl App {
             Key::Backup => self.save_backup(),
             Key::Give => self.give_copy(),
             Key::Room => self.open_room(),
+            Key::Import => self.open_import(),
+            Key::Obey => self.offer_remote(),
+            Key::Command => self.open_remote(),
+            Key::Disown => if self.sure(key) { self.forget_remotes() },
             Key::Take => self.open_take(),
             Key::Guide => self.open_guide(),
             Key::Report => self.show_report(),
@@ -277,6 +286,8 @@ impl App {
     }
     /// `now`: la ha pedido el usuario y se instala al momento; si no, al cerrar Lumbra.
     fn fetch_update(self: &Rc<Self>, r: update::Release, now: bool) {
+        // En Linux y macOS se instala a mano, desde la página de la versión.
+        if !cfg!(any(windows, target_os = "android")) { if let Some(repo) = REPO { crate::extra::open_page(&format!("https://github.com/{repo}/releases/latest")); } return }
         if now { self.say(self.ui.global::<Str>().get_downloading()) }
         let http = self.http.clone();
         let dir = data_dir().join("actualizacion");
@@ -337,7 +348,7 @@ fn restore(store: &lumbra_core::store::Store, path: &std::path::Path) -> Result<
     store.import(&copy)
 }
 /// Claves que se copian a otro equipo. Las cuentas de Trakt se conectan en cada uno.
-pub fn shared_keys() -> impl Iterator<Item = &'static str> { lumbra_core::debrid::Service::ALL.into_iter().map(settings::secret_name).chain(["tmdb", "trakt-id", "trakt-secret"]) }
+pub fn shared_keys() -> impl Iterator<Item = &'static str> { lumbra_core::debrid::Service::ALL.into_iter().map(settings::secret_name).chain(["tmdb", "deepl", "trakt-id", "trakt-secret"]) }
 pub fn token_name(profile: i64) -> String { format!("trakt-{profile}") }
 fn save_token(profile: i64, t: &Token) -> Result<(), Error> {
     settings::set_secret(&token_name(profile), &serde_json::to_string(t)?).map_err(|e| Error::Storage(e.to_string()))

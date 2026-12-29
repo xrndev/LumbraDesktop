@@ -37,14 +37,14 @@ const TV_TALL: f32 = 700.0;
 pub struct PluginRepo { pub url: String, pub manifest: plugin::Manifest, pub enabled: bool }
 
 #[derive(Default)]
-pub struct Open { pub meta: Meta, pub season: u32, pub shown: Vec<usize>, pub similar: Vec<platforms::Similar>, pub cast: Vec<lumbra_core::people::Actor> }
+pub struct Open { pub meta: Meta, pub season: u32, pub shown: Vec<usize>, pub similar: Vec<platforms::Similar>, pub cast: Vec<lumbra_core::people::Actor>, pub saga: lumbra_core::sagas::Saga }
 
 pub struct State {
     pub profile: i64,
     pub settings: Settings,
     pub addons: Vec<StoredAddon>,
     pub plugins: Vec<PluginRepo>,
-    pub home: Shelf, pub search: Shelf, pub library: Shelf, pub browse: Shelf, pub calendar: Shelf, pub browsing: Browsing,
+    pub home: Shelf, pub search: Shelf, pub library: Shelf, pub browse: Shelf, pub calendar: Shelf, pub browsing: Browsing, pub sagas: Vec<lumbra_core::sagas::Saga>,
     pub home_slots: Vec<Option<Row>>, home_order: Vec<String>,
     stack: Vec<Page>,
     keys: Vec<Key>,
@@ -65,8 +65,8 @@ pub struct State {
     /// Filas del inicio que enseña el panel para ordenarlas.
     pub row_ids: Vec<String>,
     pub keep_speed: bool,
-    /// Segundo en el que seguir al cambiar de fuente.
-    pub resume_at: Option<f64>,
+    /// Vídeo y segundo en el que seguir, al cambiar de fuente o venir de otro aparato.
+    pub resume_at: Option<(String, f64)>,
     pub sources: SourceState,
     pub playing: Option<Playing>,
     /// Español que contiene de verdad cada archivo ya abierto.
@@ -94,12 +94,15 @@ pub struct State {
 }
 
 /// De dónde sale una fila del inicio.
-pub enum Place { Addon(String, String, String), Platform(usize, usize), Kids(usize, usize), News, Going, Soon, ForYou }
+pub enum Place { Addon(String, String, String), Platform(usize, usize), Kids(usize, usize), News, Going, Soon, ForYou, Sagas }
 pub struct Feed { pub id: String, pub title: String, pub key: String, pub from: Place }
 
 pub struct App {
     /// Carpeta de los datos y lo último escrito para el widget.
-    pub together: crate::room::Together, pub dir: std::path::PathBuf, pub widget: RefCell<String>,
+    /// Hay un ajuste o una traducción de subtítulos en marcha, y el ajuste que está puesto.
+    pub syncing: Cell<bool>, pub fine_on: RefCell<Option<crate::captions::Fine>>,
+    pub clock: crate::limit::Clock, #[cfg(windows)] pub rate: crate::rate::Held, pub shop: crate::market::Shop,
+    pub together: crate::room::Together, pub remote: crate::remote::Remote, pub dir: std::path::PathBuf, pub widget: RefCell<String>,
     pub ui: AppWindow, pub player: Player, pub store: Arc<Store>,
     pub http: reqwest::Client, pub sandbox: reqwest::Client, pub addon: addon::Client,
     images: Arc<Images>, runtime: tokio::runtime::Handle,
@@ -156,12 +159,13 @@ impl App {
             images: Arc::new(Images::new(http, dir.join("images"))),
             st: RefCell::new(State {
                 profile, settings: Settings::default(), addons: store.addons()?, plugins: store.setting(1, "plugins")?.unwrap_or_default(),
-                home: Shelf::default(), search: Shelf::default(), library: Shelf::default(), browse: Shelf::default(), calendar: Shelf::default(), waiting_batches: Default::default(), search_ranks: Default::default(), choose: Default::default(), row_ids: vec![], browsing: Browsing::default(), home_slots: vec![], home_order: vec![], stack: vec![], keys: vec![],
+                home: Shelf::default(), search: Shelf::default(), library: Shelf::default(), browse: Shelf::default(), calendar: Shelf::default(), waiting_batches: Default::default(), sagas: vec![], search_ranks: Default::default(), choose: Default::default(), row_ids: vec![], browsing: Browsing::default(), home_slots: vec![], home_order: vec![], stack: vec![], keys: vec![],
                 search_epoch: 0, home_epoch: 0, detail_epoch: 0, open: None, trail: vec![], keep_speed: false, resume_at: None, ahead: None, batch: None, update_file: None, sources: SourceState::default(), playing: None,
                 learned: store.setting(1, "learned-spanish")?.unwrap_or_default(), marked: store.setting(1, "marked-spanish")?.unwrap_or_default(),
                 kids: false, locked: profiles.len() > 1 || profiles.iter().any(|p| p.locked), ask: None, confirm: None, choosing: None, held: None, giving: None, arrived: None, trakt_code: None, trakt_busy: false, update: None, voice_progress: None,
             }),
-            together: Default::default(), dir: dir.clone(), widget: RefCell::default(), store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fitting: Timer::default(), stuck: Timer::default(), eye: Default::default(), views: Default::default(), fullscreen: Cell::new(false), zoom: Cell::new((1.0, 0.0)), before_float: Cell::default(), offline: Default::default(), cloud: Default::default(), thumbs: Default::default(), tv: Default::default(), video_ready: Cell::new(false), sub_place: Cell::new(100), waiting: RefCell::default(),
+            syncing: Default::default(), fine_on: Default::default(), clock: Default::default(), #[cfg(windows)] rate: Default::default(), shop: Default::default(),
+            together: Default::default(), remote: Default::default(), dir: dir.clone(), widget: RefCell::default(), store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fitting: Timer::default(), stuck: Timer::default(), eye: Default::default(), views: Default::default(), fullscreen: Cell::new(false), zoom: Cell::new((1.0, 0.0)), before_float: Cell::default(), offline: Default::default(), cloud: Default::default(), thumbs: Default::default(), tv: Default::default(), video_ready: Cell::new(false), sub_place: Cell::new(100), waiting: RefCell::default(),
         });
         APP.set(Some(app.clone()));
         {
@@ -185,6 +189,7 @@ impl App {
         app.check_update(false);
         app.next_download();
         app.start_cloud();
+        app.start_remote();
         app.clean_downloads();
         // Con todo lo demás ya en marcha.
         Timer::single_shot(Duration::from_secs(12), || with(|a| a.keep_ready()));
@@ -216,7 +221,7 @@ impl App {
         } }
         on!(Ui.on_go(p) |a, p| a.go(p));
         on!(Ui.on_back() |a| a.back());
-        on!(Ui.on_fullscreen() |a| { a.fullscreen.set(!a.fullscreen.get()); a.ui.window().set_fullscreen(a.fullscreen.get()) });
+        on!(Ui.on_fullscreen() |a| { a.fullscreen.set(!a.fullscreen.get()); a.ui.window().set_fullscreen(a.fullscreen.get()); a.match_rate() });
         on!(Ui.on_user_active() |a| a.show_controls());
         on!(Ui.on_float() |a| a.float());
         on!(Downloads.on_pick(i) |a, i| a.pick_download(i));
@@ -289,6 +294,21 @@ impl App {
         on!(Room.on_join(code) |a, code| a.enter_room(Some(&code)));
         on!(Room.on_leave() |a| a.leave_room());
         on!(Room.on_share() |a| crate::device::share(&a.ui.global::<Room>().get_code()));
+        on!(Market.on_show() |a| a.open_market());
+        on!(Market.on_search(q) |a, q| a.search_market(&q));
+        on!(Market.on_filter(w) |a, w| a.filter_market(w));
+        on!(Market.on_pick(i) |a, i| a.take_market(i.max(0) as usize));
+        on!(Import.on_login(e, p) |a, e, p| a.import_stremio(&e, &p));
+        on!(Import.on_file() |a| a.pick_import());
+        on!(Mando.on_press(id) |a, id| a.remote_press(&id));
+        on!(Mando.on_text(t) |a, t| a.remote_text(&t));
+        on!(Mando.on_seek(p) |a, p| a.remote_seek(p));
+        on!(Mando.on_connect(i) |a, i| a.connect_device(i.max(0) as usize, None));
+        on!(Mando.on_forget(i) |a, i| a.forget_device(i.max(0) as usize));
+        on!(Mando.on_show() |a| a.open_remote());
+        on!(Mando.on_add() |a| { a.ui.global::<Mando>().set_open(false); a.hang_up(); a.open_take(); a.ui.global::<Pair>().set_linking(true) });
+        on!(Mando.on_bring() |a| a.bring());
+        on!(Mando.on_close() |a| { a.ui.global::<Mando>().set_open(false); a.hang_up() });
         on!(Playback.on_seek_by(s) |a, s| if a.casting() { a.tv_seek(Some(s.into()), 0.0) } else { a.sought_by(s.into()); let _ = a.player.seek_by(s.into()); a.room_moved(None) });
         on!(Playback.on_seek_to(s) |a, s| if a.casting() { a.tv_seek(None, s.into()) } else { a.sought(s.into()); let _ = a.player.seek_to(s.into()); a.room_moved(Some(s.into())) });
         on!(Playback.on_set_volume(v) |a, v| a.set_volume(v));
@@ -321,6 +341,7 @@ impl App {
     /// Quita la última pantalla de la pila si es esa.
     pub fn drop_page(&self, page: Page) { let s = &mut self.st.borrow_mut().stack; if s.last() == Some(&page) { s.pop(); } }
     pub fn go(self: &Rc<Self>, page: Page) {
+        self.ui.global::<Ui>().set_typing(false);
         let page = { let st = self.st.borrow(); if st.locked { Page::Profiles } else if st.kids && matches!(page, Page::Addons | Page::Settings) { Page::Home } else { page } };
         self.st.borrow_mut().confirm = None;
         self.to_top(page);
@@ -440,6 +461,7 @@ impl App {
                 }
             }
         }
+        if !st.kids { out.push(own("sagas", t.get_sagas(), format!("sagas:{language}"), Place::Sagas)) }
         for a in st.addons.iter().filter(|a| a.enabled && !st.kids) {
             for c in a.manifest.catalogs.iter().filter(|c| c.is_browsable()) {
                 out.push(Feed { id: crate::discover::addon_row(&a.url, &c.kind, &c.id), title: self.catalog_title(c, &a.manifest.name), key: format!("catalog:{}:{}:{}:{}", env!("CARGO_PKG_VERSION"), a.url, c.kind, c.id), from: Place::Addon(a.url.clone(), c.kind.clone(), c.id.clone()) });
@@ -472,6 +494,7 @@ impl App {
             match f.from { Place::Going => continue, Place::Soon => { self.load_soon(slot, epoch, f.title); continue } _ => {} }
             let stored = self.store.cached(&f.key).ok().flatten();
             let fresh = stored.as_ref().is_some_and(|(_, age)| *age < CATALOG_AGE);
+            if matches!(f.from, Place::Sagas) { self.load_sagas(slot, epoch, f); continue }
             if matches!(f.from, Place::ForYou) { self.load_foryou(slot, epoch, f, stored, fresh); continue }
             if self.st.borrow().home_slots[slot].is_none() && let Some((body, _)) = &stored && let Ok(m) = serde_json::from_str::<Vec<Meta>>(body) { self.fill_home(slot, &m, &f) }
             if let Place::News = f.from { self.load_news(slot, epoch, f, stored.filter(|_| fresh)); continue }
@@ -806,6 +829,7 @@ impl App {
         self.open_item(c);
     }
     pub fn open_item(self: &Rc<Self>, c: Card) {
+        if c.kind == crate::sagas::KIND { self.open_saga(&c.id); return }
         if c.local {
             // Lo guardado antes con la carátula o el título en inglés se pone al día.
             let profile = self.st.borrow().profile;
@@ -814,6 +838,7 @@ impl App {
         let epoch = {
             let mut st = self.st.borrow_mut();
             st.detail_epoch += 1;
+            st.resume_at = None;
             st.open = Some(Open { meta: Meta { id: c.id.clone(), kind: c.kind.clone(), name: c.name.clone(), poster: c.poster, background: c.background, description: Some(c.description.clone()).filter(|d| !d.is_empty()), release_info: Some(c.year).filter(|y| !y.is_empty()), imdb_rating: Some(c.rating).filter(|r| !r.is_empty()), ..Default::default() }, ..Default::default() });
             st.detail_epoch
         };
@@ -946,7 +971,7 @@ impl App {
         self.ui.global::<Config>().set_addons(model(rows.collect()));
     }
     pub fn save_plugins(&self) { let _ = self.store.set_setting(1, "plugins", &self.st.borrow().plugins); }
-    fn add_addon(self: &Rc<Self>, url: &str) {
+    pub fn add_addon(self: &Rc<Self>, url: &str) {
         let c = self.ui.global::<Config>();
         let s = self.ui.global::<Str>();
         let Ok(url) = addon::normalize_url(url) else { self.say(s.get_addon_bad()); return };
@@ -972,6 +997,7 @@ impl App {
             }
             a.say(s.get_addon_added());
             a.show_addons();
+            a.show_market();
         });
     }
     fn toggle_addon(&self, i: usize) {
@@ -999,7 +1025,7 @@ impl App {
         let active = self.st.borrow().profile;
         let main = self.ui.global::<Str>().get_main_profile();
         let rows = self.store.profiles().unwrap_or_default().into_iter()
-            .map(|p| ProfileRow { name: if p.name.is_empty() { main.clone() } else { p.name.into() }, color: p.color as i32, active: p.id == active, kids: p.kids, locked: p.locked }).collect();
+            .map(|p| ProfileRow { name: if p.name.is_empty() { main.clone() } else { p.name.into() }, color: p.color as i32, active: p.id == active, kids: p.kids, limit: self.limit(p.id) as i32, locked: p.locked }).collect();
         self.ui.global::<Config>().set_profiles(model(rows));
     }
     /// Carga los ajustes del perfil activo.
@@ -1121,9 +1147,11 @@ impl App {
         let mut rows = Vec::new();
         let mut add = |k: Key, label: SharedString, help: SharedString, value: SharedString, kind: i32| {
             // Dependen de programas o ventanas que en Android no existen.
+            // El motor de voz es de Windows, y sin instalador no hay quien avise con Lumbra cerrada.
+            if !cfg!(any(windows, target_os = "android")) && matches!(k, Key::Voice | Key::Notices) { return }
             if cfg!(target_os = "android") && matches!(k, Key::Folder | Key::Voice | Key::External | Key::Backup | Key::Restore) { return }
             keys.push(k);
-            rows.push(SettingRow { label, help, value, kind, secret: matches!(k, Key::Debrid(_) | Key::Tmdb | Key::TraktSecret) });
+            rows.push(SettingRow { label, help, value, kind, secret: matches!(k, Key::Debrid(_) | Key::Tmdb | Key::Deepl | Key::TraktSecret) });
         };
         let no = SharedString::default;
         let (confirm, newer, code, progress, profile) = { let st = self.st.borrow(); (st.confirm, st.update.as_ref().map(|u| u.version.clone()), st.trakt_code.clone(), st.voice_progress, st.profile) };
@@ -1169,6 +1197,7 @@ impl App {
         if spanish || progress.is_some() { add(Key::Voice, t.get_set_voice(), t.get_set_voice_help(), ask(Key::Voice, progress.map_or(if voice::installed(&crate::account::voice_dir()) { t.get_installed() } else { t.get_no() }, |p| format!("{p} %").into())), 3) }
         add(Key::Group, t.get_group_player(), no(), no(), 2);
         add(Key::Subtitles, t.get_set_subs(), t.get_set_subs_help(), lang(s.subtitles, t.get_none()), 0);
+        add(Key::Subtitles2, t.get_set_subs2(), t.get_set_subs2_help(), lang(s.subtitles2, t.get_none()), 0);
         add(Key::SubtitleSize, t.get_set_sub_size(), no(), format!("{} %", s.subtitle_scale).into(), 0);
         add(Key::SubtitleBox, t.get_set_sub_box(), no(), yes(s.subtitle_box), 0);
         add(Key::SubtitleColor, t.get_set_sub_color(), no(), self.color_name(&s.subtitle_color), 0);
@@ -1176,6 +1205,7 @@ impl App {
         add(Key::SubtitleBorder, t.get_sub_border(), no(), self.border_name(&s.subtitle_border), 0);
         add(Key::SubtitlePlace, t.get_sub_place(), no(), format!("{} %", 100 - s.subtitle_place).into(), 0);
         add(Key::Night, t.get_night(), t.get_night_help(), yes(s.night), 0);
+        if cfg!(any(windows, target_os = "android")) { add(Key::Rate, t.get_set_rate(), if cfg!(target_os = "android") { t.get_set_rate_help() } else { t.get_set_rate_full() }, yes(s.match_rate), 0) }
         add(Key::Skip, t.get_set_skip(), t.get_set_skip_help(), match s.skip { settings::Skip::Off => t.get_no(), settings::Skip::Ask => t.get_skip_ask(), settings::Skip::Auto => t.get_skip_auto() }, 0);
         add(Key::AutoNext, t.get_set_next(), no(), yes(s.auto_next), 0);
         add(Key::External, t.get_set_external(), t.get_set_external_help(), if s.external_player.is_empty() { t.get_no() } else { s.external_player.as_str().into() }, 1);
@@ -1183,10 +1213,19 @@ impl App {
         for d in Service::ALL { add(Key::Debrid(d), d.name().into(), t.get_set_key_help(), state(settings::secret_name(d)), 1) }
         add(Key::Group, t.get_group_other(), no(), no(), 2);
         add(Key::Tmdb, t.get_set_tmdb(), t.get_set_tmdb_help(), state("tmdb"), 1);
+        add(Key::Deepl, t.get_set_deepl(), t.get_set_deepl_help(), state("deepl"), 1);
+        add(Key::Import, t.get_set_import(), t.get_set_import_help(), no(), 3);
         add(Key::Group, "Trakt".into(), no(), no(), 2);
         add(Key::TraktId, t.get_set_trakt_id(), t.get_set_trakt_help(), state("trakt-id"), 1);
         add(Key::TraktSecret, t.get_set_trakt_secret(), no(), state("trakt-secret"), 1);
         add(Key::Trakt, t.get_set_trakt(), t.get_set_trakt_use(), ask(Key::Trakt, code.map_or(if settings::secret(&crate::account::token_name(profile)).is_some() { t.get_connected() } else { t.get_connect() }, Into::into)), 3);
+        add(Key::Group, t.get_group_devices(), no(), no(), 2);
+        if !self.touch() {
+            add(Key::Obey, t.get_set_obey(), t.get_set_obey_help(), no(), 3);
+            let n = self.remotes();
+            if n > 0 { add(Key::Disown, t.get_set_disown(), no(), ask(Key::Disown, n.to_string().into()), 3) }
+        }
+        add(Key::Command, t.get_set_command(), t.get_set_command_help(), no(), 3);
         add(Key::Group, t.get_group_backup(), no(), no(), 2);
         add(Key::Give, t.get_set_give(), t.get_set_give_help(), no(), 3);
         add(Key::Take, t.get_set_take(), t.get_set_take_help(), no(), 3);
@@ -1204,6 +1243,7 @@ impl App {
             Key::Audio => lang(s.audio, t.get_any()),
             Key::Audio2 => lang(s.audio2, t.get_none()),
             Key::Subtitles => lang(s.subtitles, t.get_none()),
+            Key::Subtitles2 => lang(s.subtitles2, t.get_none()),
             Key::MaxResolution => Self::resolution_name(s.sources.max_resolution).into(),
             Key::MaxSize => s.sources.max_size.map_or(t.get_any(), |b| format!("{} GB", b >> 30).into()),
             Key::SubtitleSize => format!("{} %", s.subtitle_scale).into(),
@@ -1253,7 +1293,8 @@ impl App {
         let (card, image) = {
             let mut st = self.st.borrow_mut();
             let Some(s) = Self::shelf(&mut st, page) else { return };
-            let Some(c) = s.card(row, col).cloned() else { return };
+            // Una saga no se puede guardar ni marcar.
+            let Some(c) = s.card(row, col).cloned().filter(|c| c.kind != crate::sagas::KIND) else { return };
             (c, s.image(row, col))
         };
         let profile = self.st.borrow().profile;
@@ -1304,7 +1345,7 @@ impl App {
     }
     fn change_setting(self: &Rc<Self>, i: usize, by: i32) {
         let Some(key) = self.st.borrow().keys.get(i).copied() else { return };
-        if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Rows | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Give | Key::Take | Key::Guide | Key::Report | Key::Trakt | Key::Account | Key::Password | Key::Logout | Key::Delete | Key::Wifi | Key::Clean | Key::Notices | Key::Room) { self.action(key); return }
+        if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Rows | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Give | Key::Take | Key::Obey | Key::Disown | Key::Command | Key::Import | Key::Guide | Key::Report | Key::Trakt | Key::Account | Key::Password | Key::Logout | Key::Delete | Key::Wifi | Key::Clean | Key::Notices | Key::Room) { self.action(key); return }
         self.st.borrow_mut().confirm = None;
         if !turn(key, &mut self.st.borrow_mut().settings, by) { return }
         self.save_settings();
@@ -1320,6 +1361,7 @@ impl App {
                 if !self.save_secret(if key == Key::TraktId { "trakt-id" } else { "trakt-secret" }, &text) { self.say(self.ui.global::<Str>().get_key_unsaved()) }
                 self.show_settings();
             }
+            Key::Deepl => { if !self.save_secret("deepl", &text) { self.say(self.ui.global::<Str>().get_key_unsaved()) } self.show_settings() }
             Key::Debrid(_) | Key::Tmdb if text.is_empty() => {
                 self.save_secret(if let Key::Debrid(d) = key { settings::secret_name(d) } else { "tmdb" }, "");
                 self.show_settings();
@@ -1363,6 +1405,8 @@ fn turn(key: Key, s: &mut Settings, by: i32) -> bool {
         Key::Cached => s.sources.only_cached = !s.sources.only_cached,
         Key::Cam => s.sources.allow_cam = !s.sources.allow_cam,
         Key::Subtitles => s.subtitles = cycle(&settings::audio(&s.language), &s.subtitles, by),
+        Key::Subtitles2 => s.subtitles2 = cycle(&settings::audio(&s.language), &s.subtitles2, by),
+        Key::Rate => s.match_rate = !s.match_rate,
         Key::SubtitleSize => s.subtitle_scale = cycle(&[60, 80, 100, 120, 140, 170, 200], &s.subtitle_scale, by),
         Key::SubtitleBox => s.subtitle_box = !s.subtitle_box,
         Key::SubtitleFont => s.subtitle_font = cycle(&settings::FONTS.map(|f| f.0.to_string()), &s.subtitle_font, by),

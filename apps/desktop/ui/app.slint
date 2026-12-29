@@ -4,12 +4,14 @@ import { HomePage, BrowsePage, SearchPage, LibraryPage, DetailsPage, SourcesPage
 import { PlayerPage } from "player.slint";
 import { TouchShell, MenuPanel } from "touch.slint";
 import { TouchPlayer } from "touchplayer.slint";
+import { RemotePanel } from "mando.slint";
+import { MarketPanel, ImportPanel } from "market.slint";
 import { ChoosePanel, SummaryPanel, RoomPanel } from "together.slint";
 import { WelcomePage } from "welcome.slint";
 import { ListsPanel } from "lists.slint";
 import { OptionsPanel, ServicesPanel, PinPanel, CastPanel, AccountPanel, CardPanel, PairPanel, ReportPanel } from "panels.slint";
-import { Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Account, Str, Downloads, Cast, CardMenu, Report, Pair, Welcome, Choose, Room, Summary } from "backend.slint";
-export { Theme, Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Account, Str, Downloads, Cast, CardMenu, Report, Pair, Welcome, Choose, Room, Summary }
+import { Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Account, Str, Downloads, Cast, CardMenu, Report, Pair, Welcome, Choose, Room, Summary, Mando, Market, Import } from "backend.slint";
+export { Theme, Page, Ui, Catalog, Details, Sources, Playback, Config, Lists, Browse, Services, Pin, Account, Str, Downloads, Cast, CardMenu, Report, Pair, Welcome, Choose, Room, Summary, Mando, Market, Import }
 
 component NavBar inherits Rectangle {
     property <bool> open: Ui.nav;
@@ -113,6 +115,9 @@ export component AppWindow inherits Window {
         if Choose.open: ChoosePanel { }
         if Summary.open: SummaryPanel { }
         if Room.open: RoomPanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
+        if Mando.open: RemotePanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
+        if Market.open: MarketPanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
+        if Import.open: ImportPanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
         if Pin.open: PinPanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
         if Account.open: AccountPanel { y: 0; height: root.height - root.virtual-keyboard-size.height; }
         if Cast.open: CastPanel { }

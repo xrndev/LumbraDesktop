@@ -20,20 +20,24 @@ impl App {
         let g = self.ui.global::<Cast>();
         g.set_open(true);
         g.set_searching(true);
-        g.set_rows(model(vec![]));
+        g.set_rows(model(self.own_devices()));
         let http = self.http.clone();
         self.task(async move { cast::discover(&http).await }, |a, mut v| {
             // Las pruebas nunca envían nada a una tele de verdad.
             if cfg!(feature = "guion") { v.retain(|d| d.name.ends_with("(prueba)")) }
             let g = a.ui.global::<Cast>();
             g.set_searching(false);
-            g.set_rows(model(v.iter().map(|d| d.name.as_str().into()).collect()));
+            g.set_rows(model(a.own_devices().into_iter().chain(v.iter().map(|d| d.name.as_str().into())).collect()));
             *a.tv.found.borrow_mut() = v;
         });
     }
+    /// Los aparatos con Lumbra ya emparejados van los primeros.
+    fn own_devices(&self) -> Vec<slint::SharedString> { self.devices().iter().map(|n| format!("{n} · Lumbra").into()).collect() }
     pub fn send_to_tv(self: &Rc<Self>, i: i32) {
         let g = self.ui.global::<Cast>();
-        let Some(device) = self.tv.found.borrow().get(i.max(0) as usize).cloned() else { return };
+        let (i, ours) = (i.max(0) as usize, self.devices().len());
+        if i < ours { self.send_device(i); return }
+        let Some(device) = self.tv.found.borrow().get(i - ours).cloned() else { return };
         let Some((url, headers, title, name, at)) = self.st.borrow().playing.as_ref().map(|p| p.for_tv()) else { return };
         g.set_open(false);
         self.say(self.ui.global::<Str>().get_connecting());

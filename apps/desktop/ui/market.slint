@@ -1,0 +1,89 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Icon, Button, Spinner, Field, Chip } from "widgets.slint";
+import { Sheet } from "panels.slint";
+import { Ui, Market, Import } from "backend.slint";
+
+// Addons de la lista pública. Foco: 0 filtros, 1 lista.
+export component MarketPanel inherits Sheet {
+    property <int> zone; property <int> pick; property <int> count: Market.rows.length;
+    property <length> row-h: 92px; property <length> side: Ui.touch ? 104px : 128px;
+    property <[string]> kinds: [@tr("Todos"), @tr("Fuentes"), @tr("Subtítulos"), @tr("Catálogos")];
+    title: @tr("Buscar addons");
+    spoken: root.zone == 0 ? root.kinds[Market.what] : Market.rows[root.pick].name + ". " + Market.rows[root.pick].about;
+    card-w: 860px; card-h: 720px;
+    close => { Market.open = false; }
+    function reveal() { list.content-y = min(0px, max(-root.pick * root.row-h + (list.visible-height - root.row-h) / 2, list.visible-height - root.count * root.row-h)); }
+    changed count => { root.pick = 0; list.content-y = 0px; }
+    key(t) => {
+        if (t == Key.UpArrow) { if (root.zone == 0) { words.take(); } else if (root.pick == 0) { root.zone = 0; } else { root.pick -= 1; reveal(); } }
+        if (t == Key.DownArrow) { if (root.zone == 0) { root.zone = root.count > 0 ? 1 : 0; } else { root.pick = max(0, min(root.count - 1, root.pick + 1)); reveal(); } }
+        if (root.zone == 0 && t == Key.LeftArrow) { Market.filter(max(0, Market.what - 1)); }
+        if (root.zone == 0 && t == Key.RightArrow) { Market.filter(min(3, Market.what + 1)); }
+        if (root.zone == 1 && t == Key.Return && root.count > 0) { Market.pick(root.pick); }
+    }
+    words := Field {
+        x: 20px; y: 66px; width: root.in-w - 40px; placeholder: @tr("Buscar por nombre");
+        edited(t) => { Market.search(t); }
+        accepted(t) => { root.zone = root.count > 0 ? 1 : 0; root.grab(); }
+        leave(d) => { if (d) { root.zone = 0; root.grab(); } else { root.close(); } }
+    }
+    Flickable {
+        x: 20px; y: 128px; width: root.in-w - 40px; height: 40px; content-width: max(self.width, chips.preferred-width);
+        chips := HorizontalLayout {
+            x: 0; width: self.preferred-width; height: 36px; spacing: 8px;
+            for k[i] in root.kinds: Chip { text: k; active: Market.what == i; focused: !Ui.touch && root.zone == 0 && !words.active && Market.what == i; clicked => { Market.filter(i); } }
+        }
+    }
+    if Market.loading: Spinner { y: 300px; }
+    if !Market.loading && root.count == 0: Text { y: 300px; text: @tr("No hay nada con ese nombre"); color: Theme.muted; font-size: 15px; }
+    list := ListView {
+        x: 12px; y: 180px; width: root.in-w - 24px; height: root.in-h - 192px;
+        for a[i] in Market.rows: Rectangle {
+            width: list.visible-width; height: root.row-h;
+            accessible-role: button; accessible-label: a.name; accessible-action-default => { Market.pick(i); }
+            Rectangle {
+                x: 6px; y: 4px; width: parent.width - 12px; height: parent.height - 8px; border-radius: 16px; background: Theme.surface;
+                border-width: !Ui.touch && root.zone == 1 && root.pick == i && !words.active ? 2px : 0px; border-color: Theme.ember;
+                Text { x: 16px; y: 11px; width: parent.width - root.side - 42px; text: a.name; color: Theme.text; font-size: 16px; font-weight: 700; overflow: elide; }
+                Text { x: 16px; y: 33px; width: parent.width - root.side - 42px; text: a.about; color: Theme.muted; font-size: 13px; overflow: elide; }
+                Text { x: 16px; y: 56px; width: parent.width - root.side - 42px; text: a.gives; color: Theme.gold; font-size: 12px; font-weight: 600; overflow: elide; }
+                Rectangle {
+                    x: parent.width - self.width - 14px; width: root.side; height: 38px; border-radius: 19px; background: a.have ? transparent : Theme.raised;
+                    Text { width: parent.width - 12px; horizontal-alignment: center; text: a.have ? @tr("Instalado") : a.setup ? @tr("Configurar") : @tr("Instalar"); color: a.have ? Theme.muted : Theme.text; font-size: 14px; font-weight: 700; overflow: elide; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { root.zone = 1; root.pick = i; Market.pick(i); } }
+            }
+        }
+    }
+}
+
+// Pasos: 0 de dónde, 1 cuenta de Stremio.
+export component ImportPanel inherits Sheet {
+    // En el paso 0, 0 Stremio y 1 fichero; en el 1, 0 y 1 campos y 2 botón.
+    property <int> at;
+    title: @tr("Importar");
+    spoken: root.at == 0 ? "Stremio" : @tr("Fichero de IMDb o Letterboxd");
+    card-w: 500px; card-h: Import.step == 0 ? 278px : 330px;
+    close => { if (Import.step == 1) { Import.step = 0; root.at = 0; root.grab(); } else { Import.open = false; } }
+    key(t) => {
+        if (Import.step == 0) {
+            if (t == Key.UpArrow) { root.at = 0; }
+            if (t == Key.DownArrow) { root.at = 1; }
+            if (t == Key.Return && !Import.busy) { choose(root.at); }
+        } else {
+            if (t == Key.UpArrow) { root.at = 1; b.take(); }
+            if (t == Key.Return) { Import.login(a.text, b.text); }
+        }
+    }
+    function choose(i: int) { if (i == 0) { Import.error = ""; Import.step = 1; root.at = 0; a.take(); } else { Import.file(); } }
+    Text {
+        x: 28px; y: 62px; width: root.in-w - 56px; height: 62px; vertical-alignment: center; wrap: word-wrap; overflow: elide; font-size: 14px; color: Import.error != "" ? Theme.ember : Theme.muted;
+        text: Import.error != "" ? Import.error : Import.step == 0 ? @tr("Se añade a este perfil sin borrar nada. En IMDb y Letterboxd, descarga antes tus datos desde sus ajustes.") : @tr("Trae también tus addons. Lumbra no guarda la contraseña.");
+    }
+    Button { visible: Import.step == 0; x: 24px; y: 140px; width: root.in-w - 48px; primary: true; focused: !Ui.touch && root.at == 0; text: Import.busy ? @tr("Un momento…") : "Stremio"; clicked => { if (!Import.busy) { choose(0); } } }
+    Button { visible: Import.step == 0; x: 24px; y: 200px; width: root.in-w - 48px; focused: !Ui.touch && root.at == 1; text: @tr("Fichero de IMDb o Letterboxd"); clicked => { if (!Import.busy) { choose(1); } } }
+    a := Field { visible: Import.step == 1; x: 24px; y: 132px; width: root.in-w - 48px; placeholder: @tr("Correo"); accepted(t) => { root.at = 1; b.take(); } leave(d) => { if (d) { root.at = 1; b.take(); } else { root.close(); } } }
+    b := Field { visible: Import.step == 1; x: 24px; y: 190px; width: root.in-w - 48px; secret: true; placeholder: @tr("Contraseña"); accepted(t) => { Import.login(a.text, t); } leave(d) => { if (d) { root.at = 2; root.grab(); } else { root.at = 0; a.take(); } } }
+    Button { visible: Import.step == 1; x: 24px; y: 254px; width: root.in-w - 48px; primary: true; focused: !Ui.touch && root.at == 2; text: Import.busy ? @tr("Un momento…") : @tr("Entrar"); clicked => { Import.login(a.text, b.text); } }
+}

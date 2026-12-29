@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Lumbra
+Comment=Películas y series
+Comment[en]=Movies and series
+Exec=lumbra %f
+Icon=lumbra
+Terminal=false
+Categories=AudioVideo;Video;Player;
+MimeType=video/mp4;video/x-matroska;video/webm;video/x-msvideo;
+StartupWMClass=lumbra

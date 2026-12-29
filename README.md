@@ -26,7 +26,14 @@ Reproductor de películas y series rápido, oscuro y nativo. Está escrito en Ru
 - Guía de inicio, y copia de un dispositivo a otro con un código QR por tu red
 - Informe de errores sin claves ni direcciones
 - Perfiles con PIN y modo infantil, copia de seguridad y sincronización con Trakt
-- Addons de Stremio y repositorios de plugins de Nuvio
+- Addons de Stremio y repositorios de plugins de Nuvio, con un buscador para instalarlos sin copiar direcciones
+- Mando a distancia desde el móvil, también para escribir, y paso de lo que ves de un aparato a otro en el mismo segundo, todo por tu red
+- «Seguir viendo» en la portada de Android TV y Google TV
+- Subtítulos que se ajustan solos al audio, dos idiomas a la vez y traducción con tu clave de DeepL
+- Pantalla a los fotogramas del vídeo, para que las películas no vayan a tirones
+- Sagas de cine en orden
+- Trae lo guardado y lo visto de Stremio, IMDb y Letterboxd
+- Límite de tiempo diario en los perfiles infantiles
 - Real-Debrid, TorBox, Premiumize y AllDebrid
 - Reconoce más de 50 idiomas en audio y subtítulos. Separa variantes como el portugués de Brasil y el de Portugal o el español castellano y el latino, que también distingue por la voz sin enviar el audio a ningún sitio (descarga opcional)
 - Filtros por idioma, resolución, tamaño y caché
@@ -44,11 +51,27 @@ Hacen falta Rust y las herramientas de C++ de Visual Studio.
 
 El instalador queda en `target/instalador`.
 
+## Compilar en Linux y macOS
+
+En Debian o Ubuntu, con Rust, `libfontconfig1-dev` y `libxkbcommon-dev`:
+
+    sh scripts/paquete-linux.sh
+
+En un Mac, tras `brew install mpv dylibbundler`:
+
+    sh scripts/paquete-mac.sh
+
+Los paquetes quedan en `target/paquetes`, y también se crean en Actions › Paquetes. Estas versiones son nuevas y solo se han probado en máquinas virtuales. La de Mac no lleva firma de Apple: la primera vez se abre desde Ajustes › Privacidad y seguridad. En las dos faltan el motor de voz, los avisos con Lumbra cerrada y el ajuste de la pantalla a los fotogramas.
+
 ## Datos que salen del equipo
 
 Las consultas a los addons, servicios y catálogos que uses. Para saltar introducciones, el identificador del episodio se envía a TheIntroDB e IntroDB si el archivo no trae capítulos; se desactiva en Ajustes.
 
 Las recomendaciones y el resumen del año se calculan en tu aparato. Para hacerlos, Lumbra pide a JustWatch las fichas de títulos que has visto, sin decir quién eres. Las fotos del reparto vienen de TVmaze o Wikidata. Al buscar, lo que escribes se consulta también en Wikidata para encontrar actores y directores.
+
+Las sagas salen de Wikidata y la lista de addons, de Stremio. Si traduces subtítulos, su texto se envía a DeepL con tu clave. Para ajustarlos al audio no se envía nada.
+
+El mando y el paso entre aparatos van cifrados por tu red local, y solo entre los que hayas emparejado. Al traer tus datos de Stremio, el correo y la contraseña se usan para esa consulta y no se guardan.
 
 Al enviar un vídeo a la tele, Lumbra lo sirve en tu red local en una dirección aleatoria y solo mientras se ve. Windows puede pedir permiso la primera vez.
 

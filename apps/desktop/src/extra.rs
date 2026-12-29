@@ -45,6 +45,7 @@ impl App {
     pub fn complete_detail(self: &Rc<Self>, epoch: u64, names: Vec<String>, overview: bool) {
         let (id, series, language) = { let st = self.st.borrow(); let Some(o) = &st.open else { return }; (o.meta.id.clone(), o.meta.kind == "series", st.settings.language.clone()) };
         if !id.starts_with("tt") || !matches!(self.st.borrow().open.as_ref().map(|o| o.meta.kind.as_str()), Some("series" | "movie")) { return }
+        self.find_saga(epoch);
         let (http, store) = (self.http.clone(), self.store.clone());
         self.task(async move {
             let (country, language) = crate::settings::region(&language);
@@ -133,6 +134,7 @@ impl App {
         let mut v = Vec::new();
         if !o.meta.trailers.is_empty() && !st.kids { v.push(row("trailer", t.get_trailer(), false)) }
         if !o.similar.is_empty() { v.push(row("similar", t.get_similar(), false)) }
+        if o.saga.parts.len() > 1 { v.push(row("saga", o.saga.name.as_str().into(), false)) }
         let vote = self.store.vote(st.profile, &o.meta.id);
         if o.meta.id.starts_with("tt") { v.push(row("like", t.get_like(), vote == Some(true))); v.push(row("dislike", t.get_dislike(), vote == Some(false))) }
         v.push(row("download", t.get_download_action(), false));
@@ -192,6 +194,10 @@ impl App {
             "trailer" => {
                 let video = self.st.borrow().open.as_ref().and_then(|o| o.meta.trailers.first().cloned());
                 if let Some(v) = video && !open_page(&format!("https://www.youtube.com/watch?v={v}")) { self.say(self.ui.global::<Str>().get_play_error()) }
+            }
+            "saga" => {
+                let found = self.st.borrow().open.as_ref().map(|o| (o.saga.name.clone(), crate::sagas::cards(&o.saga)));
+                if let Some((title, cards)) = found { self.leave_detail(title, cards.into_iter().map(|c| self.rated(c)).collect()) }
             }
             "similar" => {
                 let found = self.st.borrow().open.as_ref().map(|o| (format!("{} · {}", self.ui.global::<Str>().get_similar(), o.meta.name), o.similar.iter().map(|s| Card { local: true, ..crate::app::from_meta(&s.meta()) }).collect()));

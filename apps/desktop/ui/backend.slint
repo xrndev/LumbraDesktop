@@ -22,8 +22,10 @@ export struct Flag { image: image, text: string, name: string, mine: bool }
 export struct Source { audio: [Flag], subs: [Flag], title: string, debrid: string, origin: string, tracker: string, resolution: string, tags: [Tag], size: string, seeders: string, cached: int }
 export struct AddonRow { name: string, detail: string, enabled: bool, plugin: bool }
 // kind: 0 opción, 1 texto, 2 título de grupo, 3 acción
+export struct MarketRow { name: string, about: string, gives: string, setup: bool, have: bool }
 export struct SettingRow { label: string, help: string, value: string, kind: int, secret: bool }
-export struct ProfileRow { name: string, color: int, active: bool, kids: bool, locked: bool }
+// limit: minutos al día, 0 sin límite.
+export struct ProfileRow { name: string, color: int, active: bool, kids: bool, limit: int, locked: bool }
 export struct Track { audio: [Flag], subs: [Flag], id: string, label: string, detail: string, selected: bool }
 
 export global Ui {
@@ -31,6 +33,8 @@ export global Ui {
     in-out property <bool> nav: false;
     in-out property <bool> controls: true;
     in-out property <string> toast;
+    // Hay un campo de texto con el teclado.
+    in-out property <bool> typing;
     in property <bool> kids;
     // Ventana pequeña siempre visible.
     in-out property <bool> floating;
@@ -203,6 +207,8 @@ export global Account {
 export global Pair {
     in-out property <bool> open;
     in property <int> step;
+    // El código es para usar uno como mando del otro, no para copiar.
+    in property <bool> linking;
     in property <string> code;
     in property <image> qr;
     in property <bool> busy;
@@ -214,6 +220,52 @@ export global Pair {
     // Verdadero para sustituir todo lo de aquí.
     callback apply(bool);
     callback close();
+}
+
+// Addons para instalar. what: 0 todos, 1 fuentes, 2 subtítulos, 3 catálogos.
+export global Market {
+    in-out property <bool> open;
+    in property <bool> loading;
+    in property <int> what;
+    in property <[MarketRow]> rows;
+    callback show();
+    callback search(string);
+    callback filter(int);
+    callback pick(int);
+}
+// Traer lo de otras aplicaciones.
+export global Import {
+    in-out property <bool> open;
+    in-out property <int> step;
+    in-out property <string> error;
+    in property <bool> busy;
+    callback login(string, string);
+    callback file();
+}
+
+// Mando de otro aparato de casa.
+export global Mando {
+    in-out property <bool> open;
+    in property <int> step;
+    in property <[string]> devices;
+    in property <int> at;
+    in property <string> title;
+    in property <string> time;
+    in property <float> progress;
+    in property <float> volume;
+    in property <bool> paused;
+    in property <bool> next;
+    in property <bool> typing;
+    in property <bool> can-bring;
+    callback show();
+    callback close();
+    callback connect(int);
+    callback forget(int);
+    callback add();
+    callback press(string);
+    callback text(string);
+    callback seek(float);
+    callback bring();
 }
 
 // Ver juntos a distancia.
@@ -378,6 +430,13 @@ export global Str {
     out property <string> similar: @tr("Parecidos");
     out property <string> nothing: @tr("No hay resultados");
     out property <string> widget-empty: @tr("Lo que dejes a medias aparecerá aquí.");
+    out property <string> group-devices: @tr("Dispositivos");
+    out property <string> set-obey: @tr("Usar el móvil como mando de este");
+    out property <string> set-obey-help: @tr("Enseña un código para manejarlo desde otro dispositivo y seguir en él lo que ves.");
+    out property <string> set-disown: @tr("Olvidar los mandos");
+    out property <string> set-command: @tr("Mando a distancia");
+    out property <string> set-command-help: @tr("Maneja la tele o el ordenador, busca en ellos y sigue aquí lo que están viendo.");
+    out property <string> remote-ready: @tr("Mando listo");
     out property <string> room: @tr("Ver juntos a distancia");
     out property <string> room-help: @tr("Lo mismo y a la vez en varias casas. Cada uno usa sus propias fuentes.");
     out property <string> room-in: @tr("Ya estás en la sala");
@@ -576,6 +635,36 @@ export global Str {
     out property <string> featured: @tr("Destacadas");
     out property <string> resume: @tr("Continuar");
     out property <string> play: @tr("Reproducir");
+    out property <string> sync-need: @tr("Solo se pueden ajustar los subtítulos descargados");
+    out property <string> sub-syncing: @tr("Escuchando la película para ajustar los subtítulos…");
+    out property <string> synced: @tr("Subtítulos ajustados");
+    out property <string> sync-failed: @tr("No se han podido ajustar con seguridad. Se quedan como estaban.");
+    out property <string> sync: @tr("Ajustar solos al audio");
+    out property <string> sync-help: @tr("Escuchando las voces");
+    out property <string> translating: @tr("Traduciendo los subtítulos…");
+    out property <string> translate-quota: @tr("Has gastado los caracteres de DeepL de este mes");
+    out property <string> translate-failed: @tr("No se han podido traducir los subtítulos");
+    out property <string> set-subs2: @tr("Segundo subtítulo");
+    out property <string> set-subs2-help: @tr("Se ve arriba, a la vez que el principal. Sirve para aprender un idioma.");
+    out property <string> sagas: @tr("Sagas en orden");
+    out property <string> set-rate: @tr("Ajustar la pantalla al vídeo");
+    out property <string> set-rate-help: @tr("Evita tirones en las películas. La pantalla puede quedarse en negro un momento.");
+    out property <string> set-rate-full: @tr("Evita tirones en las películas a pantalla completa. Puede quedarse en negro un momento.");
+    out property <string> set-deepl: @tr("Clave de DeepL");
+    out property <string> set-deepl-help: @tr("Traduce los subtítulos cuando no hay en tu idioma. La gratuita se pide en deepl.com.");
+    out property <string> set-import: @tr("Traer de Stremio, IMDb o Letterboxd");
+    out property <string> set-import-help: @tr("Tu lista, lo visto y tus notas pasan a este perfil.");
+    out property <string> time-soon: @tr("Quedan cinco minutos de hoy");
+    out property <string> time-up: @tr("Se ha acabado el tiempo de hoy");
+    out property <string> time-more: @tr("Un adulto puede dar media hora más con su PIN.");
+    out property <string> gives-sources: @tr("Fuentes");
+    out property <string> gives-subtitles: @tr("Subtítulos");
+    out property <string> gives-catalogs: @tr("Catálogos");
+    out property <string> market-setup: @tr("Configúralo en la página y pega aquí la dirección que te dé");
+    out property <string> import-login: @tr("Correo o contraseña incorrectos");
+    out property <string> import-bad: @tr("Ese fichero no es de IMDb ni de Letterboxd");
+    out property <string> translate: @tr("Traducir al {}", "{}");
+    out property <string> import-done: @tr("Añadidas: {} · Vistas: {} · Sin encontrar: {}", "{}", "{}", "{}");
     out property <string> offline: @tr("Sin conexión. Comprueba tu red y vuelve a intentarlo.");
     out property <string> addon-added: @tr("Añadido correctamente");
     out property <string> addon-bad: @tr("Esa dirección no es un addon ni un repositorio de plugins válido");

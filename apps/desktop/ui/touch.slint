@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Button, RoundButton, Badge, Flags, Field, Spinner, Score, Faces } from "widgets.slint";
-import { Page, Poster, Rail, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, Downloads, CardMenu, Pair, Report, Welcome, Choose, Room, Summary } from "backend.slint";
+import { Page, Poster, Rail, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, Downloads, CardMenu, Pair, Report, Welcome, Choose, Room, Summary, Mando, Market, Import } from "backend.slint";
 
 // Pantallas para el dedo: móviles y tabletas, en vertical y tumbados. Las teles y el escritorio usan pages.slint.
 
@@ -79,7 +79,7 @@ component TouchScreen inherits Rectangle {
     out property <bool> wide: root.width > root.height;
     // Donde empieza lo que va debajo del título.
     out property <length> under: root.top + (root.wide ? 52px : 62px);
-    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || CardMenu.open || Account.open || Pair.open || Report.open || Welcome.open || Choose.open || Room.open || Summary.open;
+    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || CardMenu.open || Account.open || Pair.open || Report.open || Welcome.open || Choose.open || Room.open || Summary.open || Mando.open || Market.open || Import.open;
     changed covered => { if (!self.covered) { scope.focus(); } }
     callback back() -> bool;
     back => { false }
@@ -390,10 +390,11 @@ component Entry inherits Rectangle {
 // Lo que no cabe en la barra de abajo.
 component TouchMore inherits TouchScreen {
     title: @tr("Más");
-    // Qué abre cada una: 0 una pantalla, 1 la cuenta, 2 «¿Qué vemos?» y 3 el resumen del año.
+    // Qué abre cada una: 0 una pantalla, 1 la cuenta, 2 «¿Qué vemos?», 3 el resumen del año y 4 el mando.
     property <[{icon: string, label: string, page: Page, act: int}]> head: Account.available && !Ui.kids ? [{ icon: Icons.cloud, label: Account.user != "" ? Account.user : @tr("Entrar o crear una cuenta"), page: Page.more, act: 1 }] : [];
     property <[{icon: string, label: string, page: Page, act: int}]> items: [
         { icon: Icons.together, label: @tr("¿Qué vemos?"), page: Page.more, act: 2 },
+        { icon: Icons.remote, label: @tr("Mando a distancia"), page: Page.more, act: 4 },
         { icon: Icons.calendar, label: @tr("Calendario"), page: Page.calendar, act: 0 },
         { icon: Icons.download, label: @tr("Descargas"), page: Page.downloads, act: 0 },
         { icon: Icons.chart, label: @tr("Tu año"), page: Page.more, act: 3 },
@@ -403,7 +404,7 @@ component TouchMore inherits TouchScreen {
     ];
     // Un perfil infantil no ve Addons ni Ajustes.
     property <int> count: root.items.length - (Ui.kids ? 2 : 0);
-    function pick(page: Page, act: int) { if (act == 1) { Account.show(); } else if (act == 2) { Choose.show(); } else if (act == 3) { Summary.show(0); } else { Ui.enter(page); } }
+    function pick(page: Page, act: int) { if (act == 1) { Account.show(); } else if (act == 2) { Choose.show(); } else if (act == 3) { Summary.show(0); } else if (act == 4) { Mando.show(); } else { Ui.enter(page); } }
     property <length> w: root.wide ? (root.width - 42px) / 2 : root.width - 32px;
     Flickable {
         y: root.under; height: parent.height - self.y; content-width: self.width;
@@ -421,9 +422,10 @@ component TouchAddons inherits TouchScreen {
     arrow: true; title: @tr("Addons y plugins");
     property <bool> asking; property <int> sure: -1;
     back => { if (root.asking) { root.asking = false; root.grab(); return true; } false }
-    Wide { x: 16px; y: root.under + 2px; width: parent.width - 32px; primary: true; icon: Icons.plus; text: Config.busy ? "…" : @tr("Añadir addon o plugin"); clicked => { root.asking = true; } }
+    Wide { x: 16px; y: root.under + 2px; width: parent.width - 32px; primary: true; icon: Icons.search; text: @tr("Buscar addons"); clicked => { Market.show(); } }
+    Wide { x: 16px; y: root.under + 60px; width: parent.width - 32px; icon: Icons.plus; text: Config.busy ? "…" : @tr("Añadir addon o plugin"); clicked => { root.asking = true; } }
     list := ListView {
-        x: 10px; y: root.under + 62px; width: parent.width - 20px; height: parent.height - self.y;
+        x: 10px; y: root.under + 120px; width: parent.width - 20px; height: parent.height - self.y;
         for a[i] in Config.addons: Rectangle {
             height: 116px;
             Rectangle {
@@ -476,6 +478,7 @@ component TouchSettings inherits TouchScreen {
 }
 
 component TouchProfiles inherits TouchScreen {
+    property <int> minutes: Config.profiles[root.pick].limit;
     property <int> pick; property <int> count: Config.profiles.length; property <bool> asking;
     property <int> per-line: max(1, min(root.count, floor((root.width - 24px) / 118px)));
     property <int> lines: ceil(root.count / root.per-line);
@@ -505,6 +508,10 @@ component TouchProfiles inherits TouchScreen {
                 TouchChip { text: Config.profiles[root.pick].locked ? @tr("Quitar PIN") : @tr("Poner PIN"); clicked => { Config.edit-profile(root.pick, 0); } }
                 if root.pick > 0: TouchChip { text: @tr("Infantil"); active: Config.profiles[root.pick].kids; clicked => { Config.edit-profile(root.pick, 1); } }
                 if root.pick > 0: TouchChip { text: @tr("Quitar"); clicked => { Config.edit-profile(root.pick, 2); } }
+            }
+            if Config.profiles[root.pick].kids: HorizontalLayout {
+                alignment: center;
+                TouchChip { text: root.minutes == 0 ? @tr("Sin límite de tiempo") : @tr("{} min al día", root.minutes); active: root.minutes > 0; clicked => { Config.edit-profile(root.pick, 3); } }
             }
             HorizontalLayout { alignment: center; Button { icon: Icons.plus; text: @tr("Nuevo perfil"); clicked => { root.asking = true; } } }
             Text { text: @tr("Cada perfil tiene su biblioteca, su historial y sus ajustes."); color: Theme.muted; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }

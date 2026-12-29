@@ -2,7 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Button, RoundButton, Chip, Badge, Flags, Field, Spinner, Faces } from "widgets.slint";
 import { Rails } from "rails.slint";
-import { Page, Poster, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, CardMenu, Source, SettingRow, Downloads, Pair, Report, Welcome, Choose, Room, Summary } from "backend.slint";
+import { Page, Poster, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, CardMenu, Source, SettingRow, Downloads, Pair, Report, Welcome, Choose, Room, Summary, Mando, Market, Import } from "backend.slint";
 
 // Base de cada pantalla: recupera el foco del teclado al volver del menú lateral.
 component Screen inherits Rectangle {
@@ -15,7 +15,7 @@ component Screen inherits Rectangle {
     background: Theme.bg;
     callback entered();
     // Al cerrar el panel de listas el foco vuelve a la pantalla.
-    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || Account.open || CardMenu.open || Pair.open || Report.open || Welcome.open || Choose.open || Room.open || Summary.open;
+    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || Account.open || CardMenu.open || Pair.open || Report.open || Welcome.open || Choose.open || Room.open || Summary.open || Mando.open || Market.open || Import.open;
     changed covered => { if (!self.covered && !Ui.nav) { scope.focus(); } }
     changed nav => { if (!self.nav) { if (root.grab-on-open) { scope.focus(); } else { root.entered(); } } }
     init => { if (!Ui.nav && root.grab-on-open) { scope.focus(); } }
@@ -371,13 +371,22 @@ export component SourcesPage inherits Screen {
 }
 
 export component AddonsPage inherits Screen {
-    spoken: Config.addons[root.pick].name + ": " + (root.removing ? @tr("Quitar") : Config.addons[root.pick].enabled ? @tr("Activado") : @tr("Desactivado"));
+    spoken: root.shop ? @tr("Buscar addons") : Config.addons[root.pick].name + ": " + (root.removing ? @tr("Quitar") : Config.addons[root.pick].enabled ? @tr("Activado") : @tr("Desactivado"));
+    // El foco está en «Buscar addons».
+    property <bool> shop;
     property <int> pick; property <bool> removing;
     property <length> row-h: 84px;
     key(t) => {
+        if (root.shop) {
+            if (t == Key.LeftArrow) { Ui.nav = true; return true; }
+            if (t == Key.UpArrow) { root.shop = false; field.take(); return true; }
+            if (t == Key.DownArrow) { root.shop = Config.addons.length == 0; return true; }
+            if (t == Key.Return) { Market.show(); return true; }
+            return false;
+        }
         if (t == Key.LeftArrow) { if (removing) { removing = false; } else { Ui.nav = true; } return true; }
         if (t == Key.RightArrow) { removing = true; return true; }
-        if (t == Key.UpArrow) { if (pick == 0) { field.take(); } else { pick -= 1; reveal(); } return true; }
+        if (t == Key.UpArrow) { if (pick == 0) { root.shop = true; } else { pick -= 1; reveal(); } return true; }
         if (t == Key.DownArrow) { pick = max(0, min(Config.addons.length - 1, pick + 1)); reveal(); return true; }
         if (t == Key.Return && Config.addons.length > 0) { if (removing) { Config.remove-addon(pick); removing = false; pick = max(0, pick - 1); } else { Config.toggle-addon(pick); } return true; }
         return false;
@@ -388,11 +397,12 @@ export component AddonsPage inherits Screen {
     Text { x: Theme.gutter; y: 36px; text: @tr("Addons y plugins"); color: Theme.text; font-size: 34px; font-weight: 800; }
     Text { x: Theme.gutter; y: 86px; width: parent.width - 2 * Theme.gutter; text: @tr("Compatible con addons de Stremio y con repositorios de plugins. Instala solo los de confianza."); color: Theme.muted; font-size: 15px; overflow: elide; }
     field := Field {
-        x: Theme.gutter; y: 124px; width: parent.width - 2 * Theme.gutter - 150px;
+        x: Theme.gutter; y: 124px; width: parent.width - 2 * Theme.gutter - 330px;
         placeholder: @tr("Pega la dirección del manifiesto");
         accepted(t) => { Config.add-addon(t); }
-        leave(down) => { if (down) { root.grab(); } else { Ui.back(); } }
+        leave(down) => { if (down) { root.shop = true; root.grab(); } else { Ui.back(); } }
     }
+    Button { x: parent.width - Theme.gutter - 314px; y: 126px; width: 170px; focused: root.shop && !Ui.nav && !field.active; icon: Icons.search; text: @tr("Buscar addons"); clicked => { Market.show(); } }
     Button { x: parent.width - Theme.gutter - 134px; y: 126px; width: 134px; primary: true; text: Config.busy ? "…" : field.text == "" ? @tr("Pegar") : @tr("Añadir"); clicked => { if (field.text == "") { field.paste(); } if (field.text != "") { Config.add-addon(field.text); } } }
     list := ListView {
         x: Theme.gutter - 8px; y: 194px; width: parent.width - 2 * Theme.gutter + 16px; height: parent.height - self.y - 12px;
@@ -400,7 +410,7 @@ export component AddonsPage inherits Screen {
             height: root.row-h;
             Rectangle {
                 y: 5px; height: parent.height - 10px; border-radius: 16px; background: Theme.surface;
-                property <bool> on: root.pick == i && !Ui.nav && !field.active;
+                property <bool> on: root.pick == i && !root.shop && !Ui.nav && !field.active;
                 border-width: on && !root.removing ? 2px : 0px; border-color: Theme.ember;
                 Text { x: 20px; y: 14px; width: parent.width - 280px; text: a.name; color: a.enabled ? Theme.text : Theme.muted; font-size: 16px; font-weight: 700; overflow: elide; }
                 Text { x: 20px; y: 40px; width: parent.width - 280px; text: a.detail; color: Theme.muted; font-size: 13px; overflow: elide; }
@@ -459,11 +469,13 @@ export component SettingsPage inherits Screen {
 }
 
 export component ProfilesPage inherits Screen {
-    spoken: root.zone == 0 ? Config.profiles[root.pick].name : root.option == 0 ? (Config.profiles[root.pick].locked ? @tr("Quitar PIN") : @tr("Poner PIN")) : root.option == 1 ? @tr("Infantil") : @tr("Quitar");
+    spoken: root.zone == 0 ? Config.profiles[root.pick].name : root.option == 0 ? (Config.profiles[root.pick].locked ? @tr("Quitar PIN") : @tr("Poner PIN")) : root.option == 1 ? @tr("Infantil") : root.option == 2 ? @tr("Quitar") : root.limit;
+    property <int> minutes: Config.profiles[root.pick].limit;
+    property <string> limit: root.minutes == 0 ? @tr("Sin límite de tiempo") : @tr("{} min al día", root.minutes);
     property <int> pick; property <int> count: Config.profiles.length;
     // 0 perfiles, 1 opciones del elegido
     property <int> zone; property <int> option;
-    property <int> last: pick == 0 ? 0 : 2;
+    property <int> last: pick == 0 ? 0 : Config.profiles[pick].kids ? 3 : 2;
     property <[color]> colors: [#ff7a3d, #4fb3ff, #7bd88f, #ff6fa3, #b48cff, #ffd166];
     key(t) => {
         if (zone == 1) {
@@ -505,6 +517,7 @@ export component ProfilesPage inherits Screen {
         Chip { text: Config.profiles[root.pick].locked ? @tr("Quitar PIN") : @tr("Poner PIN"); focused: root.zone == 1 && root.option == 0 && !Ui.nav && !field.active; clicked => { Config.edit-profile(root.pick, 0); } }
         if root.pick > 0: Chip { text: @tr("Infantil"); active: Config.profiles[root.pick].kids; focused: root.zone == 1 && root.option == 1 && !Ui.nav && !field.active; clicked => { Config.edit-profile(root.pick, 1); } }
         if root.pick > 0: Chip { text: @tr("Quitar"); focused: root.zone == 1 && root.option == 2 && !Ui.nav && !field.active; clicked => { Config.edit-profile(root.pick, 2); } }
+        if Config.profiles[root.pick].kids: Chip { text: root.limit; active: root.minutes > 0; focused: root.zone == 1 && root.option == 3 && !Ui.nav && !field.active; clicked => { Config.edit-profile(root.pick, 3); } }
     }
     changed count => { if (root.pick >= root.count) { root.pick = 0; root.zone = 0; root.option = 0; } }
     field := Field {

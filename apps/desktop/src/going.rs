@@ -1,4 +1,4 @@
-//! «Seguir viendo» para el widget de Android: se deja escrito en la carpeta `widget` de los datos, y Java lo pinta.
+//! «Seguir viendo» para el widget de Android y la portada de Android TV: se deja escrito en la carpeta `widget` de los datos, y Java lo pinta.
 use crate::{Page, app::App};
 use crate::shelf::Card;
 use slint::ComponentHandle;
@@ -24,10 +24,12 @@ impl App {
         let profile = self.st.borrow().profile;
         // Lo de un perfil con PIN no se enseña fuera de la aplicación.
         let secret = self.store.profiles().unwrap_or_default().iter().any(|p| p.id == profile && p.locked);
-        let all: Vec<Card> = if secret { vec![] } else { self.store.continue_watching(profile, MAX).unwrap_or_default().iter().map(crate::app::from_progress).collect() };
+        let seen = if secret { vec![] } else { self.store.continue_watching(profile, MAX).unwrap_or_default() };
+        let all: Vec<Card> = seen.iter().map(crate::app::from_progress).collect();
         let t = self.ui.global::<crate::Str>();
         let mut text = format!("{}\n{}\n", clean(&t.get_continue_watching()), clean(&t.get_widget_empty()));
-        for c in &all { text += &format!("{}\t{}\t{}\n", (c.progress * 100.0) as i32, clean(&c.name), line(profile, c)) }
+        let ms = |s: f64| (s * 1000.0) as i64;
+        for (c, p) in all.iter().zip(&seen) { text += &format!("{}\t{}\t{}\t{}\t{}\n", (c.progress * 100.0) as i32, if p.watched { 0 } else { ms(p.position) }, ms(p.duration), clean(&c.name), line(profile, c)) }
         if *self.widget.borrow() == text { return }
         self.widget.replace(text.clone());
         let (dir, images) = (self.dir.join("widget"), self.images());

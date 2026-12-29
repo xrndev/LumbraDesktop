@@ -1,0 +1,90 @@
+import { Theme, Icons } from "theme.slint";
+import { Icon, Button, RoundButton, Spinner, Field, Chip } from "widgets.slint";
+import { Sheet } from "panels.slint";
+import { Ui, Mando } from "backend.slint";
+
+component Arrow inherits Rectangle {
+    in property <string> id; in property <string> icon; in property <string> label; in property <angle> turn;
+    width: 64px; height: 64px; border-radius: 32px; background: t.pressed ? Theme.raised : transparent;
+    accessible-role: button; accessible-label: root.label; accessible-action-default => { Mando.press(root.id); }
+    Icon { path: root.icon; width: 26px; tint: t.pressed ? Theme.gold : Theme.text; transform-rotation: root.turn; }
+    t := TouchArea { mouse-cursor: pointer; clicked => { Mando.press(root.id); } }
+}
+
+// Mando de otro aparato. Pasos: 0 buscándolo, 1 conectado, 2 no aparece.
+export component RemotePanel inherits Sheet {
+    title: Mando.devices[Mando.at];
+    card-w: 420px; card-h: Mando.step == 1 ? 700px : 330px;
+    spoken: @tr("Mando a distancia");
+    close => { Mando.close(); }
+    key(t) => {
+        if (Mando.step == 2 && t == Key.Return) { Mando.connect(Mando.at); }
+        if (Mando.step == 1) {
+            if (t == Key.UpArrow) { Mando.press("up"); }
+            if (t == Key.DownArrow) { Mando.press("down"); }
+            if (t == Key.LeftArrow) { Mando.press("left"); }
+            if (t == Key.RightArrow) { Mando.press("right"); }
+            if (t == Key.Return) { Mando.press("ok"); }
+            if (t == " ") { Mando.press("toggle"); }
+        }
+    }
+    property <length> w: root.in-w - 40px;
+    if Mando.step == 0: Spinner { y: 120px; }
+    if Mando.step == 2: Text { x: 28px; y: 76px; width: root.in-w - 56px; height: 90px; wrap: word-wrap; overflow: elide; color: Theme.muted; font-size: 15px; text: @tr("No aparece. Tiene que tener Lumbra abierta y estar en la misma red."); }
+    if Mando.step == 2: Button { x: 20px; y: 174px; width: root.w; primary: true; focused: !Ui.touch; text: @tr("Buscar otra vez"); clicked => { Mando.connect(Mando.at); } }
+    if Mando.step == 1: Flickable {
+        x: 0; y: 66px; width: root.in-w; height: root.in-h - 74px; content-width: self.width; content-height: 626px;
+        // Arriba del todo, para que el teclado del móvil no lo tape.
+        words := Field { x: 20px; y: 2px; width: root.w - 58px; placeholder: Mando.typing ? @tr("Escribir en él") : @tr("Buscar en él"); accepted(t) => { Mando.text(t); self.text = ""; } leave(d) => { root.grab(); } }
+        RoundButton { x: root.in-w - 68px; y: 3px; icon: Icons.right; label: @tr("Enviar"); clicked => { Mando.text(words.text); words.text = ""; root.grab(); } }
+        Rectangle {
+            x: 20px; y: 66px; width: root.w; height: 96px; border-radius: 16px; background: Theme.surface;
+            Text { x: 16px; y: 12px; width: parent.width - 32px; text: Mando.title == "" ? @tr("No está viendo nada") : Mando.title; color: Mando.title == "" ? Theme.muted : Theme.text; font-size: 15px; font-weight: 700; overflow: elide; }
+            if Mando.time != "": Text { x: 16px; y: 36px; text: Mando.time; color: Theme.muted; font-size: 13px; }
+            bar := Rectangle {
+                x: 16px; y: 62px; width: parent.width - 32px; height: 26px; visible: Mando.time != "";
+                Rectangle { height: 5px; border-radius: 3px; background: #ffffff24; Rectangle { x: 0; width: parent.width * (at.pressed ? max(0, min(1, at.mouse-x / at.width)) : Mando.progress); border-radius: 3px; background: Theme.ember; } }
+                at := TouchArea { clicked => { Mando.seek(max(0, min(1, self.mouse-x / self.width))); } }
+            }
+        }
+        HorizontalLayout {
+            y: 174px; width: self.preferred-width; height: 64px; spacing: 14px;
+            VerticalLayout { alignment: center; RoundButton { icon: Icons.back; label: @tr("Retroceder 10 segundos"); clicked => { Mando.press("rewind"); } } }
+            RoundButton { primary: true; icon: Mando.paused || Mando.title == "" ? Icons.play : Icons.pause; label: Mando.paused ? @tr("Reproducir") : @tr("Pausa"); clicked => { Mando.press("toggle"); } }
+            VerticalLayout { alignment: center; RoundButton { icon: Icons.forward; label: @tr("Avanzar 10 segundos"); clicked => { Mando.press("forward"); } } }
+            if Mando.next: VerticalLayout { alignment: center; RoundButton { icon: Icons.right; label: @tr("Siguiente episodio"); clicked => { Mando.press("next"); } } }
+        }
+        Rectangle {
+            y: 252px; width: 226px; height: 226px; border-radius: 113px; background: Theme.surface;
+            Arrow { y: 6px; id: "up"; icon: Icons.left; turn: 90deg; label: @tr("Arriba"); }
+            Arrow { y: parent.height - 70px; id: "down"; icon: Icons.left; turn: -90deg; label: @tr("Abajo"); }
+            Arrow { x: 6px; id: "left"; icon: Icons.left; label: @tr("Izquierda"); }
+            Arrow { x: parent.width - 70px; id: "right"; icon: Icons.right; label: @tr("Derecha"); }
+            Rectangle {
+                width: 82px; height: 82px; border-radius: 41px; background: ok.pressed ? Theme.accent : Theme.raised;
+                accessible-role: button; accessible-label: @tr("Aceptar"); accessible-action-default => { Mando.press("ok"); }
+                Text { text: "OK"; color: ok.pressed ? Theme.on-accent : Theme.text; font-size: 18px; font-weight: 800; }
+                ok := TouchArea { mouse-cursor: pointer; clicked => { Mando.press("ok"); } }
+            }
+        }
+        VerticalLayout {
+            x: 20px; y: 290px; width: 48px; height: self.preferred-height; spacing: 90px;
+            RoundButton { icon: Icons.left; label: @tr("Atrás"); clicked => { Mando.press("back"); } }
+            RoundButton { icon: Icons.home; label: @tr("Inicio"); clicked => { Mando.press("home"); } }
+        }
+        VerticalLayout {
+            x: root.in-w - 68px; y: 270px; width: 48px; height: self.preferred-height; spacing: 16px;
+            RoundButton { icon: Icons.plus; label: @tr("Subir volumen"); clicked => { Mando.press("louder"); } }
+            Text { height: 58px; horizontal-alignment: center; vertical-alignment: center; text: round(Mando.volume); color: Theme.muted; font-size: 15px; font-weight: 700; }
+            RoundButton { icon: Icons.minus; label: @tr("Bajar volumen"); clicked => { Mando.press("quieter"); } }
+        }
+        Button { x: 20px; y: 492px; width: root.w; primary: true; visible: Mando.can-bring; icon: Icons.play; text: @tr("Seguir viendo aquí"); clicked => { Mando.bring(); } }
+    }
+    // Cambiar de aparato, añadir y olvidar.
+    if Mando.step != 0: HorizontalLayout {
+        x: 20px; y: root.in-h - 62px; width: root.w; height: 46px; spacing: 10px;
+        if Mando.devices.length > 1: Button { horizontal-stretch: 1; text: Mando.devices[mod(Mando.at + 1, Mando.devices.length)]; clicked => { Mando.connect(mod(Mando.at + 1, Mando.devices.length)); } }
+        Button { horizontal-stretch: 1; text: @tr("Añadir otro"); clicked => { Mando.add(); } }
+        Button { horizontal-stretch: 1; text: @tr("Olvidar"); clicked => { Mando.forget(Mando.at); } }
+    }
+}

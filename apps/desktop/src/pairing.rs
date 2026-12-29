@@ -29,16 +29,19 @@ fn plugins(copy: &Value) -> Vec<crate::app::PluginRepo> {
 }
 
 impl App {
-    /// Enseña el código mientras el panel siga abierto.
     pub fn give_copy(self: &Rc<Self>) {
         let store = self.store.clone();
-        self.task(async move {
-            let data = tokio::task::spawn_blocking(move || {
+        self.ui.global::<Pair>().set_linking(false);
+        self.offer(async move {
+            tokio::task::spawn_blocking(move || {
                 let keys: serde_json::Map<_, _> = shared_keys().filter_map(|n| Some((n.to_string(), settings::secret(n)?.into()))).collect();
                 Ok::<_, Error>(serde_json::json!({ "copy": store.export()?, "keys": keys }).to_string().into_bytes())
-            }).await.map_err(|e| Error::Storage(e.to_string()))??;
-            transfer::Offer::new(data).await
-        }, |a, r| match r {
+            }).await.map_err(|e| Error::Storage(e.to_string()))?
+        }, |a| a.say(a.ui.global::<Str>().get_give_done()));
+    }
+    /// Enseña el código mientras el panel siga abierto. `done`: otro aparato se ha llevado los datos.
+    pub fn offer(self: &Rc<Self>, data: impl Future<Output = Result<Vec<u8>, Error>> + Send + 'static, done: impl FnOnce(&Rc<App>) + Send + 'static) {
+        self.task(async move { transfer::Offer::new(data.await?).await }, |a, r| match r {
             Ok(offer) => {
                 let (stop, stopped) = tokio::sync::oneshot::channel();
                 let code = offer.code.clone();
@@ -52,7 +55,7 @@ impl App {
                     let mine = a.st.borrow().giving.as_ref().is_some_and(|g| g.0 == code);
                     if !mine { return }
                     a.close_pair();
-                    if let Some(Ok(())) = r { a.say(a.ui.global::<Str>().get_give_done()) }
+                    if let Some(Ok(())) = r { done(a) }
                 });
             }
             Err(e) => a.say(e.to_string().into()),
@@ -68,6 +71,7 @@ impl App {
     pub fn open_take(&self) {
         let g = self.ui.global::<Pair>();
         g.set_busy(false);
+        g.set_linking(false);
         g.set_step(1);
         g.set_open(true);
     }
@@ -84,6 +88,7 @@ impl App {
             if !g.get_open() || g.get_step() != 1 { return }
             match r {
                 Ok(all) => {
+                    if let Some(p) = crate::remote::peer_in(&all) { a.close_pair(); a.learn_device(p); return }
                     let copy = &all["copy"];
                     g.set_addons((rows(copy, "addon").count() + plugins(copy).len()) as i32);
                     g.set_keys(shared_keys().filter(|n| all["keys"][n].is_string()).count() as i32);

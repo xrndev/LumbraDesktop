@@ -27,7 +27,7 @@ fn random<const N: usize>() -> Result<[u8; N]> {
 }
 
 /// Dirección con la que este equipo sale a la red. No envía nada.
-fn own_ip() -> Result<Ipv4Addr> {
+pub(crate) fn own_ip() -> Result<Ipv4Addr> {
     let s = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|s| { s.connect("192.0.2.1:9")?; s.local_addr() }).map_err(io)?;
     match s.ip() { std::net::IpAddr::V4(ip) if !ip.is_unspecified() => Ok(ip), _ => Err(Error::Network("sin conexión".into())) }
 }

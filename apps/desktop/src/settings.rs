@@ -26,6 +26,10 @@ pub struct Settings {
     pub audio: Option<Lang>,
     pub audio2: Option<Lang>,
     pub subtitles: Option<Lang>,
+    /// Otro idioma que se ve a la vez, arriba.
+    pub subtitles2: Option<Lang>,
+    /// Pone la pantalla a los fotogramas del vídeo.
+    pub match_rate: bool,
     pub subtitle_scale: u32,
     pub subtitle_box: bool,
     /// Tipo de letra: uno de `FONTS`.
@@ -53,7 +57,7 @@ impl Default for Settings {
         let audio = spoken(language);
         Self {
             language: language.into(), oled: false, platforms: true, services: platforms::defaults(&region(language).0),
-            auto_source: true, skip: Skip::Ask, subtitle_color: COLORS[0].into(), audio, audio2: None, subtitles: audio,
+            auto_source: true, skip: Skip::Ask, subtitle_color: COLORS[0].into(), audio, audio2: None, subtitles: audio, subtitles2: None, match_rate: false,
             subtitle_scale: 100, subtitle_box: false, subtitle_font: String::new(), subtitle_border: String::new(), subtitle_place: 100, night: false, auto_next: true, fit: Default::default(), external_player: String::new(), volume: 100.0,
             sources: Preferences::default(), home_order: vec![], home_hidden: vec![], zoom: 100, contrast: false,
         }
@@ -139,7 +143,7 @@ pub fn cycle<T: PartialEq + Clone>(options: &[T], current: &T, by: i32) -> T {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Key {
     Group, Language, Oled, Platforms, Services, Update, AutoSource, Voice, Skip, SubtitleColor, Backup, Restore, Give, Take, Trakt, TraktId, TraktSecret, Audio, Audio2, Only, MaxResolution, MaxSize, Cam, Cached,
-    Subtitles, SubtitleSize, SubtitleBox, AutoNext, External, Folder, Donate, Debrid(Service), Tmdb, Account, Password, Logout, Delete, Wifi, Clean, Notices, Guide, Report, Rows, Zoom, Contrast, SubtitleFont, SubtitleBorder, SubtitlePlace, Night, Room,
+    Subtitles, SubtitleSize, SubtitleBox, AutoNext, External, Folder, Donate, Debrid(Service), Tmdb, Account, Password, Logout, Delete, Wifi, Clean, Notices, Guide, Report, Rows, Zoom, Contrast, SubtitleFont, SubtitleBorder, SubtitlePlace, Night, Room, Obey, Command, Disown, Subtitles2, Rate, Deepl, Import,
 }
 
 /// Página de donaciones, fijada al compilar.

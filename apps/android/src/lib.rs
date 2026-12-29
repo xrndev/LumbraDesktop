@@ -133,6 +133,14 @@ impl Device for Phone {
     fn share(&self, text: &str) { self.with_text("comparte", text) }
     fn can_listen(&self) -> bool { java(&self.0, |(env, class, activity)| env.call_static_method(class, jni_str!("dicta"), jni_sig!("(Landroid/content/Context;)Z"), &[activity.into()])?.z()) }
     fn listen(&self, language: &str) { self.with_text("escucha", language) }
+    fn name(&self) -> String {
+        java(&self.0, |(env, class, activity)| {
+            let s = env.call_static_method(class, jni_str!("nombre"), jni_sig!("(Landroid/content/Context;)Ljava/lang/String;"), &[activity.into()])?.l()?;
+            Ok(env.cast_local::<JString>(s)?.to_string())
+        })
+    }
+    fn pick(&self) { self.later(|(env, class, activity)| env.call_static_method(class, jni_str!("elige"), jni_sig!("(Landroid/app/Activity;)V"), &[activity.into()]).map(drop)); }
+    fn rate(&self, fps: f32) { self.later(move |(env, class, activity)| env.call_static_method(class, jni_str!("fotogramas"), jni_sig!("(Landroid/app/Activity;F)V"), &[activity.into(), fps.into()]).map(drop)); }
 }
 
 // ---- Lo que Java pide a Rust ----
@@ -174,6 +182,9 @@ extern "system" fn Java_app_lumbra_Escaner_lee<'a>(mut env: EnvUnowned<'a>, _cla
 }
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_lumbra_Voz_oye<'a>(_env: EnvUnowned<'a>, _class: JClass<'a>, text: JString<'a>) { device::heard(&text.to_string()) }
+/// La copia del fichero elegido.
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_lumbra_Elige_elegido<'a>(_env: EnvUnowned<'a>, _class: JClass<'a>, path: JString<'a>) { device::picked(&path.to_string()) }
 /// La obra pulsada en el widget. La aplicación puede no haber empezado todavía.
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_lumbra_Abre_obra<'a>(mut env: EnvUnowned<'a>, _class: JClass<'a>, line: JString<'a>) {

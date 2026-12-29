@@ -34,7 +34,9 @@ DIR="$OUT/apk-$ABI"; mkdir -p "$DIR/lib/$ABI"
 "$BIN/llvm-strip.exe" -o "$DIR/lib/$ABI/liblumbra.so" "$LIB"
 unzip -qoj "$AAR" "jni/$ABI/*" -x "jni/$ABI/libplayer.so" -d "$DIR/lib/$ABI"
 "$TOOLS/aapt2.exe" compile --dir apps/android/res -o "$DIR/res.zip" || exit 1
-"$TOOLS/aapt2.exe" link -o "$DIR/base.apk" -I "$JAR" --manifest apps/android/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 35 --version-name "$VERSION" --version-code "$CODE" "$DIR/res.zip" || exit 1
+# El paquete de pruebas deja entrar en sus datos con `adb shell run-as app.lumbra`.
+DEBUG=; [ "$PROFILE" = rapido ] && DEBUG=--debug-mode
+"$TOOLS/aapt2.exe" link $DEBUG -o "$DIR/base.apk" -I "$JAR" --manifest apps/android/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 35 --version-name "$VERSION" --version-code "$CODE" "$DIR/res.zip" || exit 1
 # El poco Java que hace falta: ventana flotante, brillo y aviso de descargas.
 rm -rf "$DIR/clases"; mkdir -p "$DIR/clases"
 "${JAVA_HOME:+$JAVA_HOME/bin/}javac" -nowarn --release 11 -encoding UTF-8 -cp "$JAR" -d "$DIR/clases" apps/android/java/app/lumbra/*.java 2>&1 | grep -v "^Note"

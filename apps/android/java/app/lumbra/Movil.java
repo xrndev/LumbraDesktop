@@ -13,6 +13,7 @@ import android.media.audiofx.DynamicsProcessing;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.Rational;
+import android.view.Display;
 import android.view.WindowManager;
 import java.io.File;
 import java.io.FileInputStream;
@@ -87,7 +88,39 @@ public final class Movil {
             android.util.Log.w("lumbra", "modo noche", e);
         }
     }
-    public static void widget(Activity a) { Portada.renueva(a); }
+    public static void widget(Activity a) { Portada.renueva(a); Siguiente.renueva(a); }
+    /** El que le ha puesto el usuario o, si no, el modelo. */
+    public static String nombre(Context c) {
+        String s = Settings.Global.getString(c.getContentResolver(), "device_name");
+        return s == null || s.trim().isEmpty() ? Build.MODEL : s;
+    }
+    public static void elige(Activity a) { a.startActivity(new Intent(a, Elige.class)); }
+
+    /** Lo que se desvía cada fotograma; cero si caben un número justo de veces. */
+    private static double desvio(double hz, double fps) { double n = hz / fps; return n < 0.9 ? 1 : Math.abs(n - Math.round(n)) / Math.round(n); }
+    /** Pone la pantalla a un refresco que vaya con el vídeo, sin cambiar de resolución. Cero: el de siempre. */
+    public static void fotogramas(Activity a, float fps) {
+        Display d = a.getWindowManager().getDefaultDisplay();
+        WindowManager.LayoutParams p = a.getWindow().getAttributes();
+        int id = 0;
+        if (fps >= 20 && fps <= 61) {
+            Display.Mode ya = d.getMode(), mejor = null;
+            for (double tope : new double[] {0.0004, 0.0015}) {
+                if (desvio(ya.getRefreshRate(), fps) < tope) { mejor = ya; break; }
+                for (Display.Mode m : d.getSupportedModes()) {
+                    if (m.getPhysicalWidth() != ya.getPhysicalWidth() || m.getPhysicalHeight() != ya.getPhysicalHeight() || desvio(m.getRefreshRate(), fps) >= tope) continue;
+                    if (mejor == null || m.getRefreshRate() > mejor.getRefreshRate()) mejor = m;
+                }
+                if (mejor != null) break;
+            }
+            if (mejor == null || (mejor == ya && p.preferredDisplayModeId == 0)) return;
+            id = mejor.getModeId();
+        }
+        if (p.preferredDisplayModeId == id) return;
+        p.preferredDisplayModeId = id;
+        a.getWindow().setAttributes(p);
+        android.util.Log.i("lumbra", "modo de pantalla " + id + " para " + fps);
+    }
     public static float brillo(Activity a) {
         float b = a.getWindow().getAttributes().screenBrightness;
         return b >= 0 ? b : Settings.System.getInt(a.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128) / 255f;

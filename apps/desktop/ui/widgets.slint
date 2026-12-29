@@ -1,5 +1,5 @@
 import { Theme, Icons } from "theme.slint";
-import { Tag, Face, Flag } from "backend.slint";
+import { Tag, Face, Flag, Ui } from "backend.slint";
 
 export component Icon inherits Path {
     in property <string> path;
@@ -167,6 +167,7 @@ export component Field inherits Rectangle {
         accessible-label: root.placeholder;
         color: Theme.text; font-size: 16px;
         selection-background-color: Theme.ember; selection-foreground-color: Theme.on-accent;
+        changed has-focus => { Ui.typing = self.has-focus; }
         accepted => { root.accepted(self.text); }
         edited => { root.edited(self.text); }
         key-pressed(e) => {

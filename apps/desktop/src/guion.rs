@@ -130,6 +130,21 @@ pub fn start(app: &Rc<App>) -> Option<Timer> {
             "open" => { let p: Vec<&str> = arg.splitn(3, ' ').collect(); if let &[id, kind, name] = p.as_slice() { app.open_item(crate::shelf::Card { id: id.into(), kind: kind.into(), name: name.into(), ..Default::default() }) } }
             // Salas: "room new" crea una, "room save fichero" guarda su código y "room join fichero" entra.
             "room" => match arg.split_once(' ') { Some(("save", f)) => { let _ = std::fs::write(f, app.ui.global::<crate::Room>().get_code().as_str()); } Some(("join", f)) => app.enter_room(std::fs::read_to_string(f).ok().as_deref()), _ => app.enter_room(None) },
+            // Mando: "remote offer", "remote press up", "remote text algo", "remote bring", "remote send 0" y "remote log nombre".
+            "remote" => match arg.split_once(' ').unwrap_or((arg, "")) {
+                ("offer", _) => app.offer_remote(), ("open", _) => app.open_remote(), ("press", k) => app.remote_press(k), ("text", t) => app.remote_text(t), ("bring", _) => app.bring(),
+                ("send", i) => app.send_device(i.parse().unwrap_or(0)),
+                (_, n) => { let g = app.ui.global::<crate::Mando>(); log += &format!("{n}: paso {} «{}» {} pausa={} volumen={}\n", g.get_step(), g.get_title(), g.get_time(), g.get_paused(), g.get_volume()); }
+            },
+            // "market" abre los addons, "market texto" busca; "import fichero"; "limit" pasa al siguiente límite del perfil activo y "limit 5" deja cinco segundos.
+            "market" => if arg.is_empty() { app.open_market() } else { app.search_market(arg) },
+            "import" => if arg.is_empty() { app.open_import() } else { app.import_file(arg.into(), false) },
+            "tweak" => app.tweak(arg),
+            "limit" => { let p = app.st.borrow().profile; if arg.is_empty() { app.turn_limit(p) } else { app.leave_time(arg.parse().unwrap_or(0.0)) } }
+            "subs" => log += &format!("{arg}: {:?} {} sid={} segundo={} velocidad={} retraso={} «{}» / «{}»\n", (app.sub_file(), app.syncing.get()), app.player.get("time-pos").unwrap_or_default(), app.player.get("sid").unwrap_or_default(), app.player.get("secondary-sid").unwrap_or_default(), app.player.get("sub-speed").unwrap_or_default(), app.player.get("sub-delay").unwrap_or_default(), app.player.get("sub-text").unwrap_or_default(), app.player.get("secondary-sub-text").unwrap_or_default()),
+            // "choose English" elige los descargados en ese idioma.
+            "choose" => { let i = app.st.borrow().playing.as_ref().and_then(|p| p.external.iter().position(|e| format!("{:?}", e.0) == arg)); app.choose_by_hand(&i.map_or(arg.into(), |i| format!("x{i}"))) }
+            "second" => { app.st.borrow_mut().settings.subtitles2 = app.tracks().iter().filter_map(|t| t.lang).find(|l| format!("{l:?}") == arg).or(Some(lumbra_core::lang::Lang::Castellano)); app.choose_second() }
             "clock" => log += &format!("{arg}: {} pausa={} sala={}\n", app.player.get("time-pos").unwrap_or_default(), app.player.get("pause").unwrap_or_default(), app.in_room()),
             "language" => { app.st.borrow_mut().settings.language = arg.into(); app.apply_settings() }
             "restore" => app.restore_file(arg),
