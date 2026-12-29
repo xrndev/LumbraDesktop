@@ -1,5 +1,5 @@
 #!/bin/sh
-# Crea target/paquetes/Lumbra-<versión>-amd64.deb. Hace falta Debian o Ubuntu; libmpv la pone el sistema al instalar.
+# Crea target/paquetes/Lumbra-<versión>-amd64.deb. Hace falta Debian o Ubuntu para crearlo, y Debian 12 o Ubuntu 23.04 en adelante para usarlo; libmpv la pone el sistema al instalar.
 set -e
 cd "$(dirname "$0")/.."
 export LUMBRA_REPO="${LUMBRA_REPO:-xrndev/LumbraDesktop}"
@@ -22,7 +22,7 @@ Maintainer: Lumbra <noreply@users.noreply.github.com>
 Section: video
 Priority: optional
 Homepage: https://github.com/$LUMBRA_REPO
-Depends: libc6, libmpv2 | libmpv1, libegl1, libgl1, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxcursor1, libxi6, libxrandr2
+Depends: libc6, libmpv2, libegl1, libgl1, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxcursor1, libxi6, libxrandr2
 Recommends: xdg-desktop-portal, gnome-keyring | kwalletmanager | keepassxc
 Description: Reproductor de películas y series
  Compatible con addons de Stremio y servicios debrid.

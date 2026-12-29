@@ -40,18 +40,17 @@ pub enum Event {
 
 /// Rutas donde se busca libmpv, en orden.
 pub fn library_candidates() -> Vec<PathBuf> {
-    // Ubuntu 22.04 aún trae la primera versión, que vale igual.
-    let names: &[&str] = if cfg!(windows) { &["libmpv-2.dll"] } else if cfg!(target_os = "macos") { &["libmpv.2.dylib"] } else if cfg!(target_os = "android") { &["libmpv.so"] } else { &["libmpv.so.2", "libmpv.so.1"] };
+    let name = if cfg!(windows) { "libmpv-2.dll" } else if cfg!(target_os = "macos") { "libmpv.2.dylib" } else if cfg!(target_os = "android") { "libmpv.so" } else { "libmpv.so.2" };
     let mut out = Vec::new();
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
-        out.extend(names.iter().map(|n| dir.join(n)));
+        out.push(dir.join(name));
     }
     #[cfg(debug_assertions)]
     {
-        out.extend(names.iter().map(|n| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/libmpv").join(n)));
+        out.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/libmpv").join(name));
     }
     if !cfg!(windows) {
-        out.extend(names.iter().map(PathBuf::from));
+        out.push(name.into());
     }
     out
 }

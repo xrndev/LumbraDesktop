@@ -1077,6 +1077,8 @@ impl App {
         let of = |all: &[(&str, &str); 4], code: &str| all.iter().find(|f| f.0 == code).unwrap_or(&all[0]).1.to_string();
         self.sub_place.set(l.place);
         for (k, v) in [("sub-scale", format!("{:.2}", l.scale as f32 / 100.0)), ("sub-color", l.color.clone()), ("sub-font", of(&settings::FONTS, &l.font)), ("sub-outline-size", of(&settings::BORDERS, &l.border)), ("sub-pos", l.place.to_string())] {
+            // Así se llamaba antes de mpv 0.39, que es lo que traen muchos Linux.
+            if k == "sub-outline-size" && self.player.set("sub-border-size", &v).is_ok() { continue }
             if let Err(e) = self.player.set(k, &v) { note!("{k}: {e}") }
         }
     }
