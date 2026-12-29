@@ -66,11 +66,14 @@ jobs:
         with: { name: mac, path: target/paquetes/*.zip, if-no-files-found: error }
       # Sin el mpv de Homebrew: solo vale lo que va dentro de la aplicación.
       - run: |
-          brew uninstall -q --ignore-dependencies mpv ffmpeg libplacebo libass
+          ffmpeg -v error -f lavfi -i testsrc2=s=1280x720:d=60 -c:v libx264 -pix_fmt yuv420p video.mp4
+          brew uninstall -q --ignore-dependencies mpv ffmpeg libplacebo libass > /dev/null
           ditto -x -k target/paquetes/*.zip prueba
-          export LUMBRA_DATA=$PWD/datos
+          export LUMBRA_DATA=$PWD/datos LUMBRA_REGISTRO=$PWD/mpv.log
           prueba/Lumbra.app/Contents/MacOS/lumbra 2> errores.txt & sleep 20
-          screencapture -x inicio.png; cat errores.txt; kill -0 $! && kill $!
+          screencapture -x inicio.png; cat errores.txt; kill $!; sleep 2
+          prueba/Lumbra.app/Contents/MacOS/lumbra video.mp4 2> errores.txt & sleep 15
+          screencapture -x video.png; cat errores.txt; grep -E '\[e\]|VO:|GL_RENDERER' mpv.log | cut -c1-200 | head; kill $!
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: capturas-mac, path: '*.png' }
+        with: { name: capturas-mac, path: "*.png\nmpv.log" }

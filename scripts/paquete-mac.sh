@@ -14,6 +14,12 @@ cp "$(brew --prefix mpv)/lib/libmpv.2.dylib" "$APP/Contents/MacOS/libmpv.2.dylib
 chmod u+w "$APP/Contents/MacOS/libmpv.2.dylib"
 # Copia todo lo que necesita libmpv y cambia las rutas para que lo busque dentro.
 dylibbundler -of -b -x "$APP/Contents/MacOS/libmpv.2.dylib" -d "$APP/Contents/libs" -p @executable_path/../libs/ > target/paquetes/bibliotecas.txt
+# dylibbundler puede repetir la ruta de búsqueda, y macOS no carga una biblioteca que la lleve dos veces.
+for f in "$APP"/Contents/MacOS/*.dylib "$APP"/Contents/libs/*; do
+  otool -l "$f" | awk '/LC_RPATH/ { r = 1 } r && $1 == "path" { print $2; r = 0 }' | sort | uniq -d | while read -r ruta; do
+    while [ "$(otool -l "$f" | grep -cF "path $ruta (")" -gt 1 ]; do install_name_tool -delete_rpath "$ruta" "$f"; done
+  done
+done
 ICON=target/paquetes/lumbra.iconset; rm -rf "$ICON"; mkdir -p "$ICON"
 sips -s format png apps/desktop/assets/icon.ico --out target/paquetes/icono.png > /dev/null
 for n in 16 32 128 256; do sips -z $n $n target/paquetes/icono.png --out "$ICON/icon_${n}x${n}.png" > /dev/null; done

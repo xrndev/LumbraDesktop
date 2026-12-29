@@ -18,7 +18,7 @@ pub fn no_gpu(proc: &dyn Fn(&CStr) -> *const c_void) -> bool {
     };
     software(&name)
 }
-fn software(name: &str) -> bool { ["llvmpipe", "softpipe", "software rasterizer", "swiftshader"].iter().any(|s| name.to_lowercase().contains(s)) }
+fn software(name: &str) -> bool { ["llvmpipe", "softpipe", "software rasterizer", "software renderer", "swiftshader"].iter().any(|s| name.to_lowercase().contains(s)) }
 
 #[test]
 fn sin_tarjeta() {

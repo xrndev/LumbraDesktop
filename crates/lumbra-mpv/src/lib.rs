@@ -90,12 +90,12 @@ pub struct Player {
 impl Player {
     /// `on_event` se llama desde un hilo propio.
     pub fn new(options: &[(&str, &str)], on_event: impl FnMut(Event) + Send + 'static) -> Result<Self> {
-        let mut last = "no se ha encontrado la biblioteca".to_string();
+        let mut why = Vec::new();
         let api = library_candidates()
             .into_iter()
             .filter(|p| p.exists() || p.parent() == Some(Path::new("")))
-            .find_map(|p| unsafe { ffi::Api::load(&p) }.map_err(|e| last = e.to_string()).ok())
-            .ok_or(Error::Library(last))?;
+            .find_map(|p| unsafe { ffi::Api::load(&p) }.map_err(|e| why.push(format!("{}: {e:?}", p.display()))).ok())
+            .ok_or_else(|| Error::Library(if why.is_empty() { "no se ha encontrado la biblioteca".into() } else { why.join("; ") }))?;
         let handle = unsafe { (api.create)() };
         if handle.is_null() {
             return Err(Error::Mpv("mpv_create devolvió nulo".into()));
