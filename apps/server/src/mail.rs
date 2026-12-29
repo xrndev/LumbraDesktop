@@ -3,7 +3,7 @@ use lettre::message::Mailbox;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
 pub enum Mail {
-    Smtp(AsyncSmtpTransport<Tokio1Executor>, Mailbox),
+    Smtp(Box<AsyncSmtpTransport<Tokio1Executor>>, Mailbox),
     Console,
     #[cfg(test)]
     Kept(std::sync::Mutex<Vec<(String, String)>>),
@@ -36,7 +36,7 @@ impl Mail {
         if !url.starts_with("smtps://") && !url.contains("tls=required") { return Err("LUMBRA_SMTP tiene que ir cifrado (smtps://)".into()) }
         // El error podría repetir la dirección, que lleva la clave.
         let smtp = AsyncSmtpTransport::<Tokio1Executor>::from_url(url).map_err(|_| "LUMBRA_SMTP no es válida")?.build();
-        Ok(Self::Smtp(smtp, from.parse().map_err(|_| "LUMBRA_REMITE no es válido")?))
+        Ok(Self::Smtp(Box::new(smtp), from.parse().map_err(|_| "LUMBRA_REMITE no es válido")?))
     }
     /// Lo manda sin hacer esperar: si tardase distinto, se sabría qué correos tienen cuenta.
     pub async fn send(&self, to: &str, kind: Kind, lang: &str, code: &str) {

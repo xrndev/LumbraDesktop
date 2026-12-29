@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Cambios de la base, en orden. Los publicados no se tocan: cada cambio nuevo se añade al final.
 /// Desde el quinto, `sync` apunta qué ha cambiado y cuándo; `sync_quiet` con una fila hace que no se apunte.
-const MIGRATIONS: [&str; 6] = ["
+const MIGRATIONS: [&str; 7] = ["
 CREATE TABLE profile(id INTEGER PRIMARY KEY, name TEXT NOT NULL, color INTEGER NOT NULL DEFAULT 0);
 INSERT INTO profile(id, name) VALUES (1, '');
 CREATE TABLE setting(profile INTEGER NOT NULL REFERENCES profile ON DELETE CASCADE, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(profile, key)) WITHOUT ROWID;
@@ -107,7 +107,22 @@ ALTER TABLE offline ADD COLUMN error TEXT;
 ALTER TABLE offline ADD COLUMN done INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE offline ADD COLUMN total INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE offline ADD COLUMN speed INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE offline ADD COLUMN beat INTEGER NOT NULL DEFAULT 0;"];
+ALTER TABLE offline ADD COLUMN beat INTEGER NOT NULL DEFAULT 0;", "
+DROP TRIGGER sync_setting_add;
+CREATE TRIGGER sync_setting_add AFTER INSERT ON setting BEGIN
+  INSERT INTO sync SELECT 'setting', p.uid || '/' || NEW.key, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 FROM profile p WHERE p.id = NEW.profile AND (NEW.key IN ('settings', 'learned-spanish', 'marked-spanish') OR NEW.key LIKE 'tracks:%' OR NEW.key LIKE 'vote:%') AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+  INSERT INTO sync SELECT 'addon', 'plugins', CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 WHERE NEW.key = 'plugins' AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+DROP TRIGGER sync_setting_change;
+CREATE TRIGGER sync_setting_change AFTER UPDATE ON setting BEGIN
+  INSERT INTO sync SELECT 'setting', p.uid || '/' || NEW.key, CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 FROM profile p WHERE p.id = NEW.profile AND (NEW.key IN ('settings', 'learned-spanish', 'marked-spanish') OR NEW.key LIKE 'tracks:%' OR NEW.key LIKE 'vote:%') AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+  INSERT INTO sync SELECT 'addon', 'plugins', CAST(unixepoch('subsec') * 1000 AS INTEGER), 0, 1 WHERE NEW.key = 'plugins' AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;
+DROP TRIGGER sync_setting_remove;
+CREATE TRIGGER sync_setting_remove AFTER DELETE ON setting BEGIN
+  INSERT INTO sync SELECT 'setting', p.uid || '/' || OLD.key, CAST(unixepoch('subsec') * 1000 AS INTEGER), 1, 1 FROM profile p WHERE p.id = OLD.profile AND (OLD.key IN ('settings', 'learned-spanish', 'marked-spanish') OR OLD.key LIKE 'tracks:%' OR OLD.key LIKE 'vote:%') AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+  INSERT INTO sync SELECT 'addon', 'plugins', CAST(unixepoch('subsec') * 1000 AS INTEGER), 1, 1 WHERE OLD.key = 'plugins' AND NOT EXISTS(SELECT 1 FROM sync_quiet) ON CONFLICT(kind, key) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, dirty = 1;
+END;"];
 
 /// Tablas de la copia de seguridad, sin las descargas, que son ficheros de este equipo. Van con las que otras necesitan delante.
 const TABLES: [&str; 7] = ["profile", "setting", "addon", "library", "progress", "list", "list_item"];
@@ -126,6 +141,10 @@ pub struct Profile { pub id: i64, pub name: String, pub color: i64, pub kids: bo
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LibraryItem { pub id: String, pub kind: String, pub name: String, pub poster: Option<String> }
+
+/// Si algo le ha gustado a un perfil o no.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Vote { pub kind: String, pub name: String, pub like: bool }
 
 /// Lista creada por el usuario. `has` dice si contiene la obra consultada.
 #[derive(Debug, Clone, PartialEq)]
@@ -219,6 +238,20 @@ impl Store {
     pub fn set_setting<T: Serialize>(&self, profile: i64, key: &str, value: &T) -> Result<()> {
         self.db().execute("INSERT OR REPLACE INTO setting VALUES (?, ?, ?)", params![profile, key, serde_json::to_string(value)?])?;
         Ok(())
+    }
+
+    // ---- Votos ----
+    /// Verdadero si le gusta, falso si no, y nada si no ha dicho nada.
+    pub fn vote(&self, profile: i64, id: &str) -> Option<bool> { self.setting::<Vote>(profile, &format!("vote:{id}")).ok().flatten().map(|v| v.like) }
+    pub fn set_vote(&self, profile: i64, id: &str, vote: Option<Vote>) -> Result<()> {
+        let key = format!("vote:{id}");
+        match vote { Some(v) => self.set_setting(profile, &key, &v), None => { self.db().execute("DELETE FROM setting WHERE profile = ? AND key = ?", params![profile, key])?; Ok(()) } }
+    }
+    pub fn votes(&self, profile: i64) -> Result<Vec<(String, Vote)>> {
+        let db = self.db();
+        let mut q = db.prepare_cached("SELECT substr(key, 6), value FROM setting WHERE profile = ? AND key LIKE 'vote:%'")?;
+        let rows = q.query_map([profile], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows.into_iter().filter_map(|(id, v)| Some((id, serde_json::from_str(&v).ok()?))).collect())
     }
 
     pub fn addons(&self) -> Result<Vec<StoredAddon>> {
@@ -383,7 +416,10 @@ impl Store {
               UNION ALL SELECT id, kind, name, added, 0, 0 FROM library WHERE profile = ?1
               UNION ALL SELECT i.id, i.kind, i.name, i.added, 0, 0 FROM list_item i JOIN list l ON l.id = i.list WHERE l.profile = ?1) GROUP BY id")?;
         let now = now();
-        Ok(q.query_map([profile], |r| Ok(crate::taste::Seed { id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, weight: crate::taste::weigh(r.get(3)?, r.get(4)?, r.get(5)?, now) }))?.collect::<rusqlite::Result<_>>()?)
+        let seeds = q.query_map([profile], |r| Ok(crate::taste::Seed { id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, weight: crate::taste::weigh(r.get(3)?, r.get(4)?, r.get(5)?, now) }))?.collect::<rusqlite::Result<_>>()?;
+        drop(q);
+        drop(db);
+        Ok(crate::taste::with_votes(seeds, self.votes(profile)?))
     }
     /// Obras que el perfil ha empezado o visto.
     pub fn started(&self, profile: i64) -> Result<Vec<String>> {
@@ -494,6 +530,9 @@ impl Store {
     pub fn cached(&self, key: &str) -> Result<Option<(String, i64)>> {
         Ok(self.db().query_row("SELECT body, stored FROM cache WHERE key = ?", [key], |r| Ok((r.get(0)?, (now() - r.get::<_, i64>(1)?) / 1000))).optional()?)
     }
+    /// Última nota de IMDb conocida de una obra; vacía si no se sabe.
+    pub fn rating(&self, id: &str) -> String { self.cached(&format!("rating:{id}")).ok().flatten().map(|r| r.0).unwrap_or_default() }
+    pub fn forget_cache(&self, start: &str) -> Result<()> { self.db().execute("DELETE FROM cache WHERE substr(key, 1, length(?1)) = ?1", [start])?; Ok(()) }
     pub fn save_cache(&self, key: &str, body: &str) -> Result<()> {
         self.db().execute("INSERT OR REPLACE INTO cache VALUES (?, ?, ?)", params![key, body, now()])?;
         Ok(())
@@ -501,7 +540,7 @@ impl Store {
     pub fn prune_cache(&self, max_age_days: i64) -> Result<()> {
         let old = |days: i64| now() - days * 86_400_000;
         // Las fichas duran más: de ellas salen las recomendaciones y los géneros del año.
-        self.db().execute("DELETE FROM cache WHERE stored < ? AND (key NOT LIKE 'details:%' OR stored < ?)", [old(max_age_days), old(max_age_days * 6)])?;
+        self.db().execute("DELETE FROM cache WHERE stored < ? AND (key NOT LIKE 'details:%' AND key NOT LIKE 'rating:%' OR stored < ?)", [old(max_age_days), old(max_age_days * 6)])?;
         Ok(())
     }
 }

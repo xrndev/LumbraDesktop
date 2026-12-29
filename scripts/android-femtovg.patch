@@ -1,0 +1,112 @@
+diff -ru a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -68,8 +68,8 @@
+     "android-activity-06?/native-activity",
+     "android-activity-05?/native-activity",
+ ]
+-unstable-wgpu-29 = ["i-slint-renderer-skia/unstable-wgpu-29"]
+-unstable-wgpu-30 = ["i-slint-renderer-skia/unstable-wgpu-30"]
++unstable-wgpu-29 = []
++unstable-wgpu-30 = []
+ 
+ [lib]
+ name = "i_slint_backend_android_activity"
+@@ -101,8 +101,9 @@
+ ]
+ default-features = false
+ 
+-[target.'cfg(target_os = "android")'.dependencies.i-slint-renderer-skia]
++[target.'cfg(target_os = "android")'.dependencies.i-slint-renderer-femtovg]
+ version = "=1.19.1"
++features = ["opengl"]
+ default-features = false
+ 
+ [target.'cfg(target_os = "android")'.dependencies.jni]
+diff -ru a/androidwindowadapter.rs b/androidwindowadapter.rs
+--- a/androidwindowadapter.rs
++++ b/androidwindowadapter.rs
+@@ -21,7 +21,6 @@
+ };
+ use i_slint_core::timers::{Timer, TimerMode};
+ use i_slint_core::window::{InputMethodRequest, WindowInner};
+-use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
+ use std::cell::Cell;
+ use std::rc::Rc;
+ use std::sync::Arc;
+@@ -34,7 +33,7 @@
+ pub struct AndroidWindowAdapter {
+     app: AndroidApp,
+     pub(crate) window: Window,
+-    pub(crate) renderer: i_slint_renderer_skia::SkiaRenderer,
++    pub(crate) renderer: crate::femtovg::Renderer,
+     requested_graphics_api: RefCell<Option<i_slint_core::graphics::RequestedGraphicsAPI>>,
+     pub(crate) event_queue: EventQueue,
+     pub(crate) pending_redraw: Cell<bool>,
+@@ -69,7 +68,7 @@
+         })
+     }
+     fn renderer(&self) -> &dyn i_slint_core::platform::Renderer {
+-        &self.renderer
++        self.renderer.inner()
+     }
+ 
+     fn request_redraw(&self) {
+@@ -213,11 +212,7 @@
+             app,
+             window: Window::new(w.clone()),
+             #[cfg(not(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30")))]
+-            renderer: SkiaRenderer::default(&SkiaSharedContext::default()),
+-            #[cfg(all(feature = "unstable-wgpu-29", not(feature = "unstable-wgpu-30")))]
+-            renderer: SkiaRenderer::default_wgpu_29(&SkiaSharedContext::default()),
+-            #[cfg(feature = "unstable-wgpu-30")]
+-            renderer: SkiaRenderer::default_wgpu_30(&SkiaSharedContext::default()),
++            renderer: crate::femtovg::Renderer::new(),
+             requested_graphics_api: RefCell::new(None),
+             event_queue: Default::default(),
+             pending_redraw: Default::default(),
+@@ -246,9 +241,7 @@
+             PollEvent::Main(MainEvent::InputAvailable) => self.process_inputs()?,
+             PollEvent::Main(MainEvent::InitWindow { .. }) => {
+                 if let Some(w) = self.app.native_window() {
+-                    let size = PhysicalSize { width: w.width() as u32, height: w.height() as u32 };
+-
+-                    let scale_factor =
++                                        let scale_factor =
+                         self.app.config().density().map(|dpi| dpi as f32 / 160.0).unwrap_or(1.0);
+ 
+                     if (scale_factor - self.window.scale_factor()).abs() > f32::EPSILON {
+@@ -257,13 +250,7 @@
+                         )?;
+                     }
+ 
+-                    self.renderer.set_window_handle(
+-                        Arc::new(w),
+-                        Arc::new(DummyDisplayHandle),
+-                        size,
+-                        self.requested_graphics_api.borrow().clone(),
+-                        false,
+-                    )?;
++                    self.renderer.open(w)?;
+                     self.resize()?;
+                     self.request_redraw();
+ 
+diff -ru a/lib.rs b/lib.rs
+--- a/lib.rs
++++ b/lib.rs
+@@ -12,6 +12,7 @@
+ mod androidwindowadapter;
+ mod javahelper;
+ mod vsync;
++mod femtovg;
+ 
+ #[cfg(all(not(feature = "aa-06"), feature = "aa-05"))]
+ pub use android_activity_05 as android_activity;
+@@ -30,7 +31,6 @@
+ use core::time::Duration;
+ use i_slint_core::api::{EventLoopError, PlatformError};
+ use i_slint_core::platform::{Clipboard, WindowAdapter};
+-use i_slint_renderer_skia::SkiaRendererExt;
+ use std::cell::RefCell;
+ use std::rc::{Rc, Weak};
+ use std::sync::{Arc, Mutex};

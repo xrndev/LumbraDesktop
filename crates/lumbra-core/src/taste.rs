@@ -1,6 +1,6 @@
 //! Lo que se saca de lo que ha visto cada perfil: qué le puede gustar y su resumen del año. Todo se calcula en el aparato.
 use crate::platforms::{self, Similar};
-use crate::store::{LibraryItem, Progress, Store};
+use crate::store::{LibraryItem, Progress, Store, Vote};
 use crate::{Result, time};
 use futures_util::StreamExt;
 use std::collections::{HashMap, HashSet};
@@ -19,11 +19,20 @@ pub fn weigh(at: i64, seen: bool, started: bool, now: i64) -> f64 {
     (if seen { 1.5 } else if started { 0.2 } else { 1.0 }) * (0.4 + 0.6 * (-days / 60.0).exp())
 }
 
+/// Lo que el usuario dice que le gusta o no pesa más que lo que se deduce, y no caduca.
+pub fn with_votes(mut seeds: Vec<Seed>, votes: Vec<(String, Vote)>) -> Vec<Seed> {
+    for (id, v) in votes {
+        let at = seeds.iter().position(|s| s.id == id).unwrap_or_else(|| { seeds.push(Seed { id, kind: v.kind, name: v.name, weight: 0.0 }); seeds.len() - 1 });
+        seeds[at].weight = if v.like { seeds[at].weight + 2.0 } else { -1.5 };
+    }
+    seeds
+}
+
 /// Títulos parecidos a lo que ve el perfil y que aún no conoce, de más a menos afín.
 pub async fn recommend(client: &reqwest::Client, store: &Store, profile: i64, country: &str, language: &str, kids: bool) -> Result<Vec<Similar>> {
     let mut seeds: Vec<Seed> = store.seeds(profile)?.into_iter().filter(|s| s.id.starts_with("tt")).collect();
     let known: HashSet<String> = seeds.iter().map(|s| s.id.clone()).collect();
-    seeds.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+    seeds.sort_by(|a, b| b.weight.abs().total_cmp(&a.weight.abs()));
     seeds.truncate(SEEDS);
     let found: Vec<(f64, platforms::Details)> = futures_util::stream::iter(seeds.into_iter().map(|s| async move {
         platforms::saved_details(client, store, &s.id, &[&s.name], s.kind == "series", country, language).await.ok().map(|d| (s.weight, d))
@@ -31,7 +40,7 @@ pub async fn recommend(client: &reqwest::Client, store: &Store, profile: i64, co
     Ok(rank(&found, &known, kids))
 }
 fn rank(found: &[(f64, platforms::Details)], known: &HashSet<String>, kids: bool) -> Vec<Similar> {
-    let total: f64 = found.iter().map(|f| f.0).sum::<f64>().max(f64::EPSILON);
+    let total: f64 = found.iter().map(|f| f.0.abs()).sum::<f64>().max(f64::EPSILON);
     let mut liked: HashMap<&str, f64> = HashMap::new();
     for (w, d) in found { for g in &d.genres { *liked.entry(&g.0).or_default() += w / total } }
     let mut score: HashMap<&str, (f64, &Similar)> = HashMap::new();
@@ -43,8 +52,9 @@ fn rank(found: &[(f64, platforms::Details)], known: &HashSet<String>, kids: bool
     }
     let mut out: Vec<(f64, &Similar)> = score.into_values().map(|(n, s)| {
         let affinity = if s.genres.is_empty() { 0.0 } else { s.genres.iter().map(|g| liked.get(g.as_str()).copied().unwrap_or(0.0)).sum::<f64>() / s.genres.len() as f64 };
-        (n * (0.6 + 0.8 * affinity), s)
-    }).collect();
+        // Lo que se parece sobre todo a algo que no gustó no se recomienda.
+        (n * (0.6 + 0.8 * affinity).max(0.1), s)
+    }).filter(|(n, _)| *n > 0.0).collect();
     out.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
     out.into_iter().take(40).map(|(_, s)| s.clone()).collect()
 }
@@ -110,6 +120,12 @@ mod tests {
         // El que sale por dos lados gana; entre los demás, el del género preferido.
         assert_eq!((ids(false), ids(true)), (["tt3", "tt2", "tt1"].map(String::from).to_vec(), vec!["tt3".to_string()]));
         assert!(rank(&[], &HashSet::new(), false).is_empty());
+        // Lo parecido a algo que no gustó desaparece, y su género baja.
+        let sour = [(2.0, d(&["scf"], vec![title("tt2", &["scf"], false), title("tt4", &["hrr"], false)])), (-1.5, d(&["hrr"], vec![title("tt5", &["scf"], false), title("tt4", &["hrr"], false)]))];
+        assert_eq!(rank(&sour, &HashSet::new(), false).into_iter().map(|s| s.id).collect::<Vec<_>>(), ["tt2", "tt4"]);
+        let vote = |like| Vote { kind: "movie".into(), name: "x".into(), like };
+        let seeds = with_votes(vec![Seed { id: "a".into(), kind: "movie".into(), name: "a".into(), weight: 1.0 }], vec![("a".into(), vote(true)), ("b".into(), vote(false))]);
+        assert_eq!(seeds.iter().map(|s| (s.id.as_str(), s.weight)).collect::<Vec<_>>(), [("a", 3.0), ("b", -1.5)]);
         let now = 100 * 86_400_000;
         assert!(weigh(now, true, true, now) > weigh(now, false, false, now) && weigh(now, false, false, now) > weigh(now, false, true, now) && weigh(0, true, true, now) < weigh(now, true, true, now));
     }

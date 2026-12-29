@@ -1,0 +1,7 @@
+name: Idea / Feature
+description: Algo que mejoraría Lumbra
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes: { label: Qué te gustaría y para qué / What and why }
+    validations: { required: true }

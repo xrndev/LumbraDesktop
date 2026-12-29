@@ -1,7 +1,7 @@
 import { Theme, Icons } from "theme.slint";
-import { Icon, Button, Spinner } from "widgets.slint";
+import { Icon, Button, Spinner, Field } from "widgets.slint";
 import { Sheet } from "panels.slint";
-import { Ui, Choose, Summary } from "backend.slint";
+import { Ui, Choose, Room, Summary } from "backend.slint";
 
 // «¿Qué vemos?»: dos personas votan los mismos títulos. Pasos: 0 con quién, 1 votar, 2 cambio de turno, 3 sin coincidencias.
 export component ChoosePanel inherits Sheet {
@@ -123,5 +123,44 @@ export component SummaryPanel inherits Sheet {
             }
             if Ui.mobile: Button { icon: Icons.cast; text: @tr("Compartir"); clicked => { Summary.share(); } }
         }
+    }
+}
+
+// Ver juntos a distancia: crear una sala o entrar con un código, y quién está dentro.
+export component RoomPanel inherits Sheet {
+    property <int> pick;
+    property <bool> inside: Room.inside;
+    changed inside => { root.pick = 0; root.grab(); }
+    title: @tr("Ver juntos a distancia");
+    card-w: 480px; card-h: root.inside ? 268px + Room.people.length * 30px : 344px;
+    spoken: root.inside ? Room.code : root.pick == 0 ? @tr("Crear una sala") : @tr("Escribe el código");
+    close => { Room.open = false; }
+    key(t) => {
+        if (root.inside) { if (t == Key.Return) { Room.leave(); } }
+        else {
+            if (t == Key.DownArrow) { root.pick = 1; field.take(); }
+            if (t == Key.Return) { Room.create(); }
+        }
+    }
+    Text {
+        x: 28px; y: 64px; width: root.in-w - 56px; height: 64px; wrap: word-wrap; overflow: elide; color: Theme.muted; font-size: 14px;
+        text: root.inside ? @tr("Dale este código a quien quieras. Lo que uno pause, mueva o cambie se hace en todos.") : @tr("Lo mismo y a la vez en varias casas. Cada uno usa sus propias fuentes.");
+    }
+    if !root.inside: Button { x: 24px; y: 132px; width: root.in-w - 48px; primary: true; focused: root.pick == 0 && !Ui.touch; text: Room.busy ? @tr("Un momento…") : @tr("Crear una sala"); clicked => { Room.create(); } }
+    field := Field {
+        visible: !root.inside; x: 24px; y: 204px; width: root.in-w - 48px; placeholder: @tr("Escribe el código");
+        accepted(t) => { Room.join(t); }
+        leave(d) => { if (!d) { root.pick = 0; root.grab(); } }
+    }
+    if !root.inside: Button { x: 24px; y: 266px; width: root.in-w - 48px; text: @tr("Entrar"); clicked => { Room.join(field.text); } }
+    if root.inside: Text { y: 126px; text: Room.code; color: Theme.gold; font-size: 28px; font-weight: 800; letter-spacing: 1px; }
+    if root.inside: VerticalLayout {
+        x: 28px; y: 174px; width: root.in-w - 56px; height: self.preferred-height;
+        for p in Room.people: HorizontalLayout { height: 30px; spacing: 10px; Icon { path: Icons.profile; width: 16px; tint: Theme.muted; } Text { text: p; color: Theme.text; font-size: 15px; vertical-alignment: center; overflow: elide; } }
+    }
+    if root.inside: HorizontalLayout {
+        x: 24px; y: root.in-h - 70px; width: root.in-w - 48px; height: 48px; spacing: 12px;
+        if Ui.mobile: Button { horizontal-stretch: 1; primary: true; icon: Icons.cast; text: @tr("Compartir"); clicked => { Room.share(); } }
+        Button { horizontal-stretch: 1; focused: !Ui.touch; text: @tr("Salir de la sala"); clicked => { Room.leave(); } }
     }
 }

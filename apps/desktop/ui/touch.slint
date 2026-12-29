@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, Button, RoundButton, Badge, Field, Spinner } from "widgets.slint";
-import { Page, Poster, Rail, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, Downloads, CardMenu, Pair, Report, Welcome, Choose, Summary } from "backend.slint";
+import { Icon, Button, RoundButton, Badge, Flags, Field, Spinner, Score, Faces } from "widgets.slint";
+import { Page, Poster, Rail, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, Downloads, CardMenu, Pair, Report, Welcome, Choose, Room, Summary } from "backend.slint";
 
 // Pantallas para el dedo: móviles y tabletas, en vertical y tumbados. Las teles y el escritorio usan pages.slint.
 
@@ -79,7 +79,7 @@ component TouchScreen inherits Rectangle {
     out property <bool> wide: root.width > root.height;
     // Donde empieza lo que va debajo del título.
     out property <length> under: root.top + (root.wide ? 52px : 62px);
-    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || CardMenu.open || Account.open || Pair.open || Report.open || Welcome.open || Choose.open || Summary.open;
+    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || CardMenu.open || Account.open || Pair.open || Report.open || Welcome.open || Choose.open || Room.open || Summary.open;
     changed covered => { if (!self.covered) { scope.focus(); } }
     callback back() -> bool;
     back => { false }
@@ -105,11 +105,12 @@ component PosterCard inherits Rectangle {
     callback menu;
     property <bool> held;
     Timer { interval: 420ms; running: ta.pressed && !root.held; triggered => { root.held = true; root.menu(); } }
-    accessible-role: button; accessible-label: poster.title + " " + poster.year; accessible-action-default => { root.activated(); }
+    accessible-role: button; accessible-label: poster.title + " " + poster.year + (poster.rating == "" ? "" : ", IMDb " + poster.rating); accessible-action-default => { root.activated(); }
     Rectangle {
         y: 0; height: parent.width * 1.5; border-radius: 12px; clip: true; background: Theme.surface; opacity: ta.pressed ? 0.65 : 1;
         Text { width: parent.width - 16px; text: poster.title; color: Theme.muted; font-size: 13px; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; }
         Image { width: 100%; height: 100%; source: poster.image; image-fit: cover; }
+        if poster.rating != "": Score { x: parent.width - self.width - 6px; y: 6px; rating: poster.rating; }
         if poster.progress > 0: Rectangle { y: parent.height - 5px; height: 5px; background: #000000a0; Rectangle { x: 0; width: parent.width * poster.progress; background: Theme.accent; } }
     }
     Text { x: 2px; y: parent.width * 1.5 + 6px; width: parent.width - 4px; text: poster.label; color: #cfc6c0; font-size: 12px; font-weight: 600; overflow: elide; }
@@ -262,7 +263,8 @@ component TouchDetails inherits TouchScreen {
     property <bool> full;
     property <length> hero-h: root.wide ? root.height : min(root.width * 0.86, root.height * 0.46);
     property <length> row-h: 96px;
-    property <length> below: info.y + info.preferred-height + 18px;
+    property <length> faces: Details.cast.length > 0 ? 182px : 0px;
+    property <length> below: info.y + info.preferred-height + 18px + root.faces;
     property <length> list-y: root.below + 54px;
     Rectangle {
         // La imagen se queda algo atrás al desplazar la ficha.
@@ -282,7 +284,7 @@ component TouchDetails inherits TouchScreen {
             Text { text: Details.item.title; color: Theme.text; font-size: 29px; font-weight: 800; wrap: word-wrap; }
             HorizontalLayout {
                 spacing: 12px;
-                if Details.item.rating != "": Text { text: "★ " + Details.item.rating; color: Theme.gold; font-size: 14px; font-weight: 700; horizontal-stretch: 0; }
+                if Details.item.rating != "": Text { text: "IMDb ★ " + Details.item.rating; color: Theme.gold; font-size: 14px; font-weight: 700; horizontal-stretch: 0; }
                 if Details.item.year != "": Text { text: Details.item.year; color: Theme.text; font-size: 14px; horizontal-stretch: 0; }
                 if Details.item.runtime != "": Text { text: Details.item.runtime; color: Theme.text; font-size: 14px; horizontal-stretch: 0; }
                 Text { text: Details.item.genres; color: Theme.muted; font-size: 14px; overflow: elide; horizontal-stretch: 1; }
@@ -294,11 +296,13 @@ component TouchDetails inherits TouchScreen {
                 Wide { icon: Details.item.in-library ? Icons.check : Icons.plus; text: Details.item.in-library ? @tr("Guardada") : @tr("Guardar"); clicked => { Details.save(); } }
             }
             about := Text { text: Details.item.description; color: #ddd5cf; font-size: 15px; wrap: word-wrap; overflow: elide; height: root.full ? self.preferred-height : min(self.preferred-height, 80px); }
-            if Details.item.cast != "": Text { text: Details.item.cast; color: Theme.muted; font-size: 13px; wrap: word-wrap; overflow: elide; height: root.full ? self.preferred-height : min(self.preferred-height, 38px); }
+            if Details.item.cast != "" && Details.cast.length == 0: Text { text: Details.item.cast; color: Theme.muted; font-size: 13px; wrap: word-wrap; overflow: elide; height: root.full ? self.preferred-height : min(self.preferred-height, 38px); }
             if Details.actions.length > 0: Strip { edge: 0px; for a in Details.actions: TouchChip { text: a.name; active: a.active; clicked => { Details.action(a.id); } } }
         }
         // Tocar la sinopsis la enseña entera.
         TouchArea { x: info.x; y: info.y + about.y; width: info.width; height: about.height; clicked => { root.full = !root.full; } }
+        if Details.cast.length > 0: Text { x: 16px; y: root.below - root.faces; text: @tr("Reparto"); color: Theme.text; font-size: 17px; font-weight: 700; }
+        if Details.cast.length > 0: Faces { x: 0; y: root.below - root.faces + 32px; width: root.width; edge: 12px; faces: Details.cast; chosen(i) => { Details.person(i); } }
         if Details.loading: Spinner { y: root.below; }
         if Details.item.series: Strip {
             x: 0; y: root.below; width: root.width;
@@ -352,7 +356,7 @@ component TouchSources inherits TouchScreen {
                 service := Text { x: weight.x + weight.preferred-width + 10px; y: 14px; text: s.debrid; color: s.cached == 1 ? Theme.gold : s.cached == 2 ? Theme.ember : Theme.muted; font-size: 13px; font-weight: 700; }
                 Text { x: parent.width - self.width - 14px; y: 14px; width: min(self.preferred-width, max(0px, parent.width - service.x - service.preferred-width - 28px)); text: s.origin; color: Theme.muted; font-size: 13px; font-weight: 700; overflow: elide; }
                 Text { x: 14px; y: 38px; width: parent.width - 28px; height: 36px; text: s.title; color: #ddd5cf; font-size: 13px; wrap: word-wrap; overflow: elide; }
-                Rectangle { x: 14px; y: 82px; width: max(0px, where.x - 26px); height: 26px; clip: true; HorizontalLayout { x: 0; y: 0; width: self.preferred-width; spacing: 6px; for t in s.tags: Badge { tag: t; } } }
+                Rectangle { x: 14px; y: 82px; width: max(0px, where.x - 26px); height: 26px; clip: true; HorizontalLayout { x: 0; y: 0; width: self.preferred-width; spacing: 6px; Flags { audio: s.audio; subs: s.subs; } Rectangle { width: s.audio.length + s.subs.length > 0 ? 2px : 0px; } for t in s.tags: Badge { tag: t; } } }
                 where := HorizontalLayout {
                     x: parent.width - self.width - 56px; y: 82px; width: self.preferred-width; height: 24px; spacing: 6px;
                     Text { text: s.seeders; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
@@ -605,8 +609,8 @@ export component MenuPanel inherits Rectangle {
         for a[i] in CardMenu.actions: Rectangle {
             x: 8px; y: 104px + i * 54px; width: parent.width - 16px; height: 54px; border-radius: 14px; background: ma.pressed ? Theme.raised : transparent;
             accessible-role: button; accessible-label: a.name; accessible-action-default => { CardMenu.pick(a.id); }
-            Icon { x: 14px; width: 22px; path: a.id == "open" ? Icons.play : a.id == "seen" ? Icons.check : a.active ? Icons.close : Icons.plus; tint: Theme.gold; }
-            Text { x: 52px; width: parent.width - 66px; text: a.name; color: Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
+            Icon { x: 14px; width: 22px; path: a.id == "open" ? Icons.play : a.id == "seen" ? Icons.check : a.id == "like" ? Icons.up : a.id == "dislike" ? Icons.down : a.active ? Icons.close : Icons.plus; tint: Theme.gold; }
+            Text { x: 52px; width: parent.width - 66px; text: a.name; color: a.active && (a.id == "like" || a.id == "dislike") ? Theme.gold : Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
             ma := TouchArea { clicked => { CardMenu.pick(a.id); } }
         }
     }

@@ -30,12 +30,14 @@ pub fn with(f: impl FnOnce(&Rc<App>)) { if let Some(a) = app() { f(&a) } }
 
 /// Caducidad de los catálogos guardados, en segundos.
 const CATALOG_AGE: i64 = 3 * 3600;
+/// Puntos de alto con los que se dibuja en una tele.
+const TV_TALL: f32 = 700.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginRepo { pub url: String, pub manifest: plugin::Manifest, pub enabled: bool }
 
 #[derive(Default)]
-pub struct Open { pub meta: Meta, pub season: u32, pub shown: Vec<usize>, pub similar: Vec<platforms::Similar> }
+pub struct Open { pub meta: Meta, pub season: u32, pub shown: Vec<usize>, pub similar: Vec<platforms::Similar>, pub cast: Vec<lumbra_core::people::Actor> }
 
 pub struct State {
     pub profile: i64,
@@ -96,6 +98,8 @@ pub enum Place { Addon(String, String, String), Platform(usize, usize), Kids(usi
 pub struct Feed { pub id: String, pub title: String, pub key: String, pub from: Place }
 
 pub struct App {
+    /// Carpeta de los datos y lo último escrito para el widget.
+    pub together: crate::room::Together, pub dir: std::path::PathBuf, pub widget: RefCell<String>,
     pub ui: AppWindow, pub player: Player, pub store: Arc<Store>,
     pub http: reqwest::Client, pub sandbox: reqwest::Client, pub addon: addon::Client,
     images: Arc<Images>, runtime: tokio::runtime::Handle,
@@ -112,6 +116,8 @@ pub struct App {
     pub cloud: crate::cloud::Cloud, pub thumbs: crate::thumbs::Thumbs,
     /// El dibujo del vídeo se prepara en la primera reproducción: ocupa mucha memoria.
     pub video_ready: Cell<bool>,
+    /// Altura de los subtítulos de lo que se ve, cuando no hay controles encima.
+    pub sub_place: Cell<u32>,
     pub waiting: RefCell<Option<String>>,
 }
 
@@ -155,7 +161,7 @@ impl App {
                 learned: store.setting(1, "learned-spanish")?.unwrap_or_default(), marked: store.setting(1, "marked-spanish")?.unwrap_or_default(),
                 kids: false, locked: profiles.len() > 1 || profiles.iter().any(|p| p.locked), ask: None, confirm: None, choosing: None, held: None, giving: None, arrived: None, trakt_code: None, trakt_busy: false, update: None, voice_progress: None,
             }),
-            store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fitting: Timer::default(), stuck: Timer::default(), eye: Default::default(), views: Default::default(), fullscreen: Cell::new(false), zoom: Cell::new((1.0, 0.0)), before_float: Cell::default(), offline: Default::default(), cloud: Default::default(), thumbs: Default::default(), tv: Default::default(), video_ready: Cell::new(false), waiting: RefCell::default(),
+            together: Default::default(), dir: dir.clone(), widget: RefCell::default(), store, ui, toast: Timer::default(), hide: Timer::default(), typing: Timer::default(), hero: Timer::default(), rush: Timer::default(), fitting: Timer::default(), stuck: Timer::default(), eye: Default::default(), views: Default::default(), fullscreen: Cell::new(false), zoom: Cell::new((1.0, 0.0)), before_float: Cell::default(), offline: Default::default(), cloud: Default::default(), thumbs: Default::default(), tv: Default::default(), video_ready: Cell::new(false), sub_place: Cell::new(100), waiting: RefCell::default(),
         });
         APP.set(Some(app.clone()));
         {
@@ -167,6 +173,8 @@ impl App {
             c.set_calendar(st.calendar.model());
             app.ui.global::<Browse>().set_grid(st.browse.model());
         }
+        // Para poder ponerle el modo noche al sonido.
+        if let Some(s) = crate::device::session() { for (k, v) in [("ao", "audiotrack,opensles"), ("audiotrack-session-id", &s.to_string())] { if let Err(e) = app.player.set(k, v) { note!("{k}: {e}") } } }
         app.wire();
         app.load_profile();
         // Con varios perfiles se pregunta quién está viendo.
@@ -258,6 +266,7 @@ impl App {
         on!(Pin.on_done(t) |a, t| a.answer_pin(&t));
         on!(Details.on_play() |a| { let auto = a.st.borrow().settings.auto_source; a.play_default(auto) });
         on!(Details.on_action(id) |a, id| a.detail_action(&id));
+        on!(Details.on_person(i) |a, i| a.open_person(i as usize));
         on!(Details.on_mark(i) |a, i| a.mark(Some(i)));
         on!(Details.on_sources() |a| { let i = a.default_index(); a.open_sources(i, false) });
         on!(Details.on_episode(i) |a, i| a.play_episode(i));
@@ -276,8 +285,12 @@ impl App {
         on!(Sources.on_toggle_cached() |a| a.toggle_cached());
         on!(Sources.on_cycle_origin() |a| a.cycle_origin());
         on!(Playback.on_toggle() |a| if a.casting() { a.tv_toggle() } else { let _ = a.player.command(&["cycle", "pause"]); });
-        on!(Playback.on_seek_by(s) |a, s| if a.casting() { a.tv_seek(Some(s.into()), 0.0) } else { a.sought_by(s.into()); let _ = a.player.seek_by(s.into()); });
-        on!(Playback.on_seek_to(s) |a, s| if a.casting() { a.tv_seek(None, s.into()) } else { a.sought(s.into()); let _ = a.player.seek_to(s.into()); });
+        on!(Room.on_create() |a| a.enter_room(None));
+        on!(Room.on_join(code) |a, code| a.enter_room(Some(&code)));
+        on!(Room.on_leave() |a| a.leave_room());
+        on!(Room.on_share() |a| crate::device::share(&a.ui.global::<Room>().get_code()));
+        on!(Playback.on_seek_by(s) |a, s| if a.casting() { a.tv_seek(Some(s.into()), 0.0) } else { a.sought_by(s.into()); let _ = a.player.seek_by(s.into()); a.room_moved(None) });
+        on!(Playback.on_seek_to(s) |a, s| if a.casting() { a.tv_seek(None, s.into()) } else { a.sought(s.into()); let _ = a.player.seek_to(s.into()); a.room_moved(Some(s.into())) });
         on!(Playback.on_set_volume(v) |a, v| a.set_volume(v));
         on!(Playback.on_pick_audio(id) |a, id| a.pick_audio(&id));
         on!(Playback.on_pick_subtitle(id) |a, id| a.choose_by_hand(&id));
@@ -366,11 +379,11 @@ impl App {
         let ui = self.ui.global::<Ui>();
         if !ui.get_controls() { ui.set_controls(true) }
         // Los subtítulos suben mientras se ven los controles, para que no se tapen.
-        let _ = self.player.set("sub-pos", "82");
+        let _ = self.player.set("sub-pos", &self.sub_place.get().min(82).to_string());
         self.hide.start(TimerMode::SingleShot, Duration::from_secs(3), || {
             let Some(a) = app() else { return };
             a.ui.global::<Ui>().set_controls(false);
-            if !a.ui.global::<Playback>().get_paused() { let _ = a.player.set("sub-pos", "100"); }
+            if !a.ui.global::<Playback>().get_paused() { let _ = a.player.set("sub-pos", &a.sub_place.get().to_string()); }
         });
     }
 
@@ -446,9 +459,10 @@ impl App {
             // Se reutilizan las filas que ya existen para no recargar sus carátulas.
             let slots = feeds.iter().map(|f| old.iter_mut().find(|r| r.as_ref().is_some_and(|r| r.title == f.title)).and_then(Option::take));
             let slots = slots.collect::<Vec<_>>();
-            st.home_slots = feeds.iter().zip(slots).map(|(f, old)| if matches!(f.from, Place::Going) { Some(Row::new(&f.title, progress.iter().map(from_progress).collect())) } else { old }).collect();
+            st.home_slots = feeds.iter().zip(slots).map(|(f, old)| if matches!(f.from, Place::Going) { Some(Row::new(&f.title, progress.iter().map(from_progress).map(|c| self.rated(c)).collect())) } else { old }).collect();
             (feeds, st.home_epoch, settings::region(&st.settings.language))
         };
+        self.write_widget();
         let global = self.ui.global::<Catalog>();
         global.set_loading(!feeds.is_empty() || self.st.borrow().addons.is_empty());
         let mut pending = 0;
@@ -551,7 +565,7 @@ impl App {
     }
     fn fill_home(&self, slot: usize, metas: &[Meta], f: &Feed) {
         let local = matches!(f.from, Place::Platform(..) | Place::Kids(..));
-        let mut row = Row::new(&f.title, metas.iter().map(|m| Card { local, ..from_meta(m) }).collect());
+        let mut row = Row::new(&f.title, metas.iter().map(|m| self.rated(Card { local, ..from_meta(m) })).collect());
         row.more = true;
         if let Some(s) = self.st.borrow_mut().home_slots.get_mut(slot) { *s = Some(row) }
     }
@@ -693,22 +707,24 @@ impl App {
         });
     }
 
+    /// Con la nota de la última vez que se abrió su ficha.
+    pub fn rated(&self, mut c: Card) -> Card { if c.rating.is_empty() { c.rating = self.store.rating(&c.id) } c }
     pub fn load_library(self: &Rc<Self>) {
         let s = self.ui.global::<Str>();
         {
             let mut st = self.st.borrow_mut();
             let saved = self.store.library(st.profile).unwrap_or_default();
-            let card = |i: &LibraryItem, list| Card { id: i.id.clone(), kind: i.kind.clone(), name: i.name.clone(), poster: i.poster.clone(), list, ..Default::default() };
+            let card = |i: &LibraryItem, list| self.rated(Card { id: i.id.clone(), kind: i.kind.clone(), name: i.name.clone(), poster: i.poster.clone(), list, ..Default::default() });
             let of = |series: bool| saved.iter().filter(|i| (i.kind == "series") == series).map(|i| card(i, None)).collect::<Vec<_>>();
             let going = self.store.continue_watching(st.profile, 40).unwrap_or_default();
             let history = self.store.history(st.profile, 200).unwrap_or_default();
-            let mut rows = vec![Row::new(&s.get_continue_watching(), going.iter().map(from_progress).collect())];
+            let mut rows = vec![Row::new(&s.get_continue_watching(), going.iter().map(from_progress).map(|c| self.rated(c)).collect())];
             for l in self.store.lists(st.profile, "").unwrap_or_default() {
                 rows.push(Row::new(&l.name, self.store.list_items(st.profile, l.id).unwrap_or_default().iter().map(|i| card(i, Some(l.id))).collect()));
             }
             rows.extend([
                 Row::new(&s.get_movies(), of(false)), Row::new(&s.get_series(), of(true)),
-                Row::new(&s.get_history(), history.iter().map(from_progress).collect()),
+                Row::new(&s.get_history(), history.iter().map(from_progress).map(|c| self.rated(c)).collect()),
             ]);
             st.library.set(rows);
         }
@@ -789,7 +805,7 @@ impl App {
         let Some(c) = Self::shelf(&mut self.st.borrow_mut(), page).and_then(|s| s.card(row, col).cloned()) else { return };
         self.open_item(c);
     }
-    fn open_item(self: &Rc<Self>, c: Card) {
+    pub fn open_item(self: &Rc<Self>, c: Card) {
         if c.local {
             // Lo guardado antes con la carátula o el título en inglés se pone al día.
             let profile = self.st.borrow().profile;
@@ -798,12 +814,13 @@ impl App {
         let epoch = {
             let mut st = self.st.borrow_mut();
             st.detail_epoch += 1;
-            st.open = Some(Open { meta: Meta { id: c.id.clone(), kind: c.kind.clone(), name: c.name.clone(), poster: c.poster, background: c.background, description: Some(c.description.clone()).filter(|d| !d.is_empty()), release_info: Some(c.year).filter(|y| !y.is_empty()), ..Default::default() }, ..Default::default() });
+            st.open = Some(Open { meta: Meta { id: c.id.clone(), kind: c.kind.clone(), name: c.name.clone(), poster: c.poster, background: c.background, description: Some(c.description.clone()).filter(|d| !d.is_empty()), release_info: Some(c.year).filter(|y| !y.is_empty()), imdb_rating: Some(c.rating).filter(|r| !r.is_empty()), ..Default::default() }, ..Default::default() });
             st.detail_epoch
         };
         let d = self.ui.global::<Details>();
         d.set_loading(true);
         d.set_item(Detail::default());
+        d.set_cast(model(vec![]));
         self.show_detail();
         self.show(Page::Details);
 
@@ -830,6 +847,7 @@ impl App {
                     // La de la tarjeta es la que el usuario ha visto, a menudo en su idioma.
                     m.poster = o.meta.poster.take().or(m.poster);
                     m.background = m.background.or(o.meta.background.take());
+                    m.imdb_rating = m.imdb_rating.or(o.meta.imdb_rating.take());
                     o.meta = m;
                 }
                 if let Some(l) = local {
@@ -842,6 +860,7 @@ impl App {
             a.ui.global::<Details>().set_loading(false);
             a.show_detail();
             a.complete_detail(epoch, names, overview);
+            a.play_wish();
             let url = a.st.borrow().open.as_ref().and_then(|o| o.meta.background.clone().or(o.meta.poster.clone()));
             if let Some(url) = url {
                 let images = a.images.clone();
@@ -1014,7 +1033,7 @@ impl App {
         self.st.borrow_mut().settings = self.store.setting(profile, "settings").ok().flatten().unwrap_or_default();
         self.apply_settings();
     }
-    fn apply_settings(&self) {
+    pub fn apply_settings(&self) {
         let s = self.st.borrow().settings.clone();
         // El texto original está en español de España: no necesita traducción.
         let _ = slint::select_bundled_translation(if s.language == "es" { "" } else { &s.language });
@@ -1022,10 +1041,26 @@ impl App {
         self.ui.global::<Theme>().set_contrast(s.contrast);
         self.apply_zoom();
         self.ui.global::<Playback>().set_volume(s.volume);
-        for (k, v) in [("volume", s.volume.to_string()), ("sub-scale", format!("{:.2}", s.subtitle_scale as f32 / 100.0)),
-            ("sub-color", s.subtitle_color.clone()), ("sub-border-style", if s.subtitle_box { "opaque-box" } else { "outline-and-shadow" }.into()), ("sub-back-color", if s.subtitle_box { "#B0000000" } else { "#00000000" }.into())] {
+        self.apply_look(&s.look());
+        self.apply_night();
+        for (k, v) in [("volume", s.volume.to_string()), ("sub-border-style", if s.subtitle_box { "opaque-box" } else { "outline-and-shadow" }.into()), ("sub-back-color", if s.subtitle_box { "#B0000000" } else { "#00000000" }.into())] {
             if let Err(e) = self.player.set(k, &v) { note!("{k}: {e}") }
         }
+    }
+    pub fn apply_look(&self, l: &settings::Look) {
+        let of = |all: &[(&str, &str); 4], code: &str| all.iter().find(|f| f.0 == code).unwrap_or(&all[0]).1.to_string();
+        self.sub_place.set(l.place);
+        for (k, v) in [("sub-scale", format!("{:.2}", l.scale as f32 / 100.0)), ("sub-color", l.color.clone()), ("sub-font", of(&settings::FONTS, &l.font)), ("sub-outline-size", of(&settings::BORDERS, &l.border)), ("sub-pos", l.place.to_string())] {
+            if let Err(e) = self.player.set(k, &v) { note!("{k}: {e}") }
+        }
+    }
+    /// En Android lo hace el sistema: su mpv no trae filtros de sonido.
+    pub fn apply_night(&self) {
+        let on = self.st.borrow().settings.night;
+        if cfg!(target_os = "android") { crate::device::night(on); return }
+        // Realza la voz, junta lo flojo con lo fuerte y pone un techo.
+        let filter = "lavfi=[equalizer=f=2600:t=q:w=0.9:g=3,acompressor=threshold=0.05:ratio=6:attack=10:release=300:makeup=4:knee=6,alimiter=limit=0.7:level=0]";
+        if let Err(e) = self.player.set("af", if on { filter } else { "" }) { note!("modo noche: {e}") }
     }
     /// Agranda toda la interfaz. La escala de la pantalla puede cambiar al moverla de monitor: se vuelve a mirar en cada dibujo.
     pub fn apply_zoom(&self) {
@@ -1034,15 +1069,24 @@ impl App {
         let now = w.scale_factor();
         let base = if (now - applied * base).abs() < 0.001 { base } else { now };
         let zoom = self.st.borrow().settings.zoom.clamp(100, *settings::zooms().last().unwrap_or(&100)) as f32 / 100.0;
-        self.zoom.set((zoom, base));
         self.ui.global::<Ui>().set_zoom(zoom);
+        let zoom = zoom * self.tv_fit(base);
+        self.zoom.set((zoom, base));
         if (now - base * zoom).abs() < 0.001 { return }
         let size = w.size();
         w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: base * zoom });
         w.dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(base * zoom) });
     }
-    /// Falso si el sistema ha cambiado la escala por su cuenta.
-    pub fn zoom_held(&self) -> bool { let (z, b) = self.zoom.get(); (self.ui.window().scale_factor() - z * b).abs() < 0.001 }
+    /// Las teles dicen medir 540 puntos de alto, y las pantallas de escritorio están pensadas para más.
+    fn tv_fit(&self, base: f32) -> f32 {
+        let tall = self.ui.window().size().height as f32 / base;
+        if cfg!(target_os = "android") && !crate::device::touch() && tall > 100.0 { (tall / TV_TALL).min(1.0) } else { 1.0 }
+    }
+    /// Falso si el sistema ha cambiado la escala por su cuenta, o el tamaño en una tele.
+    pub fn zoom_held(&self) -> bool {
+        let ((z, b), user) = (self.zoom.get(), self.ui.global::<Ui>().get_zoom());
+        (self.ui.window().scale_factor() - z * b).abs() < 0.001 && (z - user * self.tv_fit(b)).abs() < 0.001
+    }
     pub fn lang_name(&self, l: Lang) -> SharedString {
         let s = self.ui.global::<Str>();
         match l {
@@ -1058,6 +1102,14 @@ impl App {
     pub fn color_name(&self, c: &str) -> SharedString {
         let t = self.ui.global::<Str>();
         match settings::COLORS.iter().position(|x| *x == c) { Some(1) => t.get_yellow(), Some(2) => t.get_blue(), Some(3) => t.get_grey(), _ => t.get_white() }
+    }
+    pub fn font_name(&self, code: &str) -> SharedString {
+        let t = self.ui.global::<Str>();
+        match code { "serif" => t.get_font_serif(), "mono" => t.get_font_mono(), "hand" => t.get_font_hand(), _ => t.get_font_normal() }
+    }
+    pub fn border_name(&self, code: &str) -> SharedString {
+        let t = self.ui.global::<Str>();
+        match code { "thin" => t.get_border_thin(), "thick" => t.get_border_thick(), "none" => t.get_border_none(), _ => t.get_font_normal() }
     }
     pub fn show_settings(&self) {
         self.show_user();
@@ -1094,6 +1146,7 @@ impl App {
         add(Key::Report, t.get_set_report(), t.get_set_report_help(), no(), 3);
         if settings::DONATE.is_some() { add(Key::Donate, t.get_donate(), t.get_donate_help(), no(), 3) }
         if crate::cloud::server().is_some() {
+            add(Key::Room, t.get_room(), t.get_room_help(), no(), 3);
             add(Key::Group, t.get_group_account(), no(), no(), 2);
             if self.has_account() {
                 add(Key::Account, t.get_set_sync(), self.store.account().email.into(), self.account_status(), 3);
@@ -1119,6 +1172,10 @@ impl App {
         add(Key::SubtitleSize, t.get_set_sub_size(), no(), format!("{} %", s.subtitle_scale).into(), 0);
         add(Key::SubtitleBox, t.get_set_sub_box(), no(), yes(s.subtitle_box), 0);
         add(Key::SubtitleColor, t.get_set_sub_color(), no(), self.color_name(&s.subtitle_color), 0);
+        add(Key::SubtitleFont, t.get_sub_font(), no(), self.font_name(&s.subtitle_font), 0);
+        add(Key::SubtitleBorder, t.get_sub_border(), no(), self.border_name(&s.subtitle_border), 0);
+        add(Key::SubtitlePlace, t.get_sub_place(), no(), format!("{} %", 100 - s.subtitle_place).into(), 0);
+        add(Key::Night, t.get_night(), t.get_night_help(), yes(s.night), 0);
         add(Key::Skip, t.get_set_skip(), t.get_set_skip_help(), match s.skip { settings::Skip::Off => t.get_no(), settings::Skip::Ask => t.get_skip_ask(), settings::Skip::Auto => t.get_skip_auto() }, 0);
         add(Key::AutoNext, t.get_set_next(), no(), yes(s.auto_next), 0);
         add(Key::External, t.get_set_external(), t.get_set_external_help(), if s.external_player.is_empty() { t.get_no() } else { s.external_player.as_str().into() }, 1);
@@ -1152,6 +1209,9 @@ impl App {
             Key::SubtitleSize => format!("{} %", s.subtitle_scale).into(),
             Key::Zoom => format!("{} %", s.zoom).into(),
             Key::SubtitleColor => self.color_name(&s.subtitle_color),
+            Key::SubtitleFont => self.font_name(&s.subtitle_font),
+            Key::SubtitleBorder => self.border_name(&s.subtitle_border),
+            Key::SubtitlePlace => format!("{} %", 100 - s.subtitle_place).into(),
             Key::Skip => match s.skip { settings::Skip::Off => t.get_no(), settings::Skip::Ask => t.get_skip_ask(), settings::Skip::Auto => t.get_skip_auto() },
             _ => SharedString::default(),
         }
@@ -1207,6 +1267,11 @@ impl App {
         } else if card.video.is_some() { v.push(act("seen", t.get_episode_seen(), false)) }
         let kept = self.store.in_library(profile, &card.id).unwrap_or(false);
         v.push(act("keep", if kept { t.get_unkeep() } else { t.get_keep() }, kept));
+        if card.id.starts_with("tt") {
+            let vote = self.store.vote(profile, &card.id);
+            v.push(act("like", t.get_like(), vote == Some(true)));
+            v.push(act("dislike", t.get_dislike(), vote == Some(false)));
+        }
         if card.list.is_some() { v.push(act("unlist", t.get_unlist(), true)) }
         if card.video.is_some() { v.push(act("forget", t.get_forget(), true)) }
         let g = self.ui.global::<CardMenu>();
@@ -1220,6 +1285,7 @@ impl App {
         self.ui.global::<CardMenu>().set_open(false);
         let Some((page, c)) = self.st.borrow_mut().held.take() else { return };
         if id == "open" { self.open_item(c); return }
+        if matches!(id, "like" | "dislike") { self.set_vote(&c.id, &c.kind, &c.name, id == "like"); if page == Page::Home { self.load_home() } return }
         let profile = self.st.borrow().profile;
         let item = LibraryItem { id: c.id.clone(), kind: c.kind.clone(), name: c.name.clone(), poster: c.poster.clone() };
         let r = match id {
@@ -1238,7 +1304,7 @@ impl App {
     }
     fn change_setting(self: &Rc<Self>, i: usize, by: i32) {
         let Some(key) = self.st.borrow().keys.get(i).copied() else { return };
-        if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Rows | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Give | Key::Take | Key::Guide | Key::Report | Key::Trakt | Key::Account | Key::Password | Key::Logout | Key::Delete | Key::Wifi | Key::Clean | Key::Notices) { self.action(key); return }
+        if matches!(key, Key::Folder | Key::Donate | Key::Services | Key::Rows | Key::Update | Key::Voice | Key::Backup | Key::Restore | Key::Give | Key::Take | Key::Guide | Key::Report | Key::Trakt | Key::Account | Key::Password | Key::Logout | Key::Delete | Key::Wifi | Key::Clean | Key::Notices | Key::Room) { self.action(key); return }
         self.st.borrow_mut().confirm = None;
         if !turn(key, &mut self.st.borrow_mut().settings, by) { return }
         self.save_settings();
@@ -1299,6 +1365,10 @@ fn turn(key: Key, s: &mut Settings, by: i32) -> bool {
         Key::Subtitles => s.subtitles = cycle(&settings::audio(&s.language), &s.subtitles, by),
         Key::SubtitleSize => s.subtitle_scale = cycle(&[60, 80, 100, 120, 140, 170, 200], &s.subtitle_scale, by),
         Key::SubtitleBox => s.subtitle_box = !s.subtitle_box,
+        Key::SubtitleFont => s.subtitle_font = cycle(&settings::FONTS.map(|f| f.0.to_string()), &s.subtitle_font, by),
+        Key::SubtitleBorder => s.subtitle_border = cycle(&settings::BORDERS.map(|f| f.0.to_string()), &s.subtitle_border, by),
+        Key::SubtitlePlace => s.subtitle_place = cycle(&settings::PLACES, &s.subtitle_place, by),
+        Key::Night => s.night = !s.night,
         Key::AutoNext => s.auto_next = !s.auto_next,
         Key::AutoSource => s.auto_source = !s.auto_source,
         Key::SubtitleColor => s.subtitle_color = cycle(&settings::COLORS.map(String::from), &s.subtitle_color, by),
@@ -1309,9 +1379,9 @@ fn turn(key: Key, s: &mut Settings, by: i32) -> bool {
 }
 
 pub fn from_meta(m: &Meta) -> Card {
-    Card { id: m.id.clone(), kind: m.kind.clone(), name: m.name.clone(), year: m.release_info.clone().unwrap_or_default(), poster: m.poster.clone(), background: m.background.clone(), description: m.description.clone().unwrap_or_default(), ..Default::default() }
+    Card { id: m.id.clone(), kind: m.kind.clone(), name: m.name.clone(), year: m.release_info.clone().unwrap_or_default(), poster: m.poster.clone(), background: m.background.clone(), description: m.description.clone().unwrap_or_default(), rating: m.imdb_rating.clone().unwrap_or_default(), ..Default::default() }
 }
-fn from_progress(p: &Progress) -> Card {
+pub fn from_progress(p: &Progress) -> Card {
     let done = if p.watched || p.duration <= 0.0 { 0.0 } else { (p.position / p.duration) as f32 };
     Card { id: p.meta.clone(), kind: p.kind.clone(), name: p.name.clone(), poster: p.poster.clone(), progress: done, video: Some(p.video.clone()), ..Default::default() }
 }

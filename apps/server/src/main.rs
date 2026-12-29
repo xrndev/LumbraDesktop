@@ -1,4 +1,4 @@
-//! Cuentas de Lumbra: entrada con correo y contraseña, y sincronización entre los aparatos de cada persona.
+//! Cuentas de Lumbra: entrada con correo y contraseña, sincronización entre los aparatos de cada persona y salas para ver algo a la vez.
 //!
 //! Se configura con variables de entorno:
 //! `LUMBRA_DB` (fichero de datos), `LUMBRA_ESCUCHA` (dirección, 0.0.0.0:8080), `LUMBRA_SMTP` (smtps://usuario:clave@servidor:465) y `LUMBRA_REMITE` (Lumbra <correo>).
@@ -8,6 +8,7 @@ mod accounts;
 mod db;
 mod limit;
 mod mail;
+mod rooms;
 mod sync;
 #[cfg(test)]
 mod tests;
@@ -19,7 +20,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use std::sync::Arc;
 
-pub struct Server { pub db: db::Db, pub limits: limit::Limits, pub mail: mail::Mail, pub hashing: tokio::sync::Semaphore }
+pub struct Server { pub db: db::Db, pub limits: limit::Limits, pub mail: mail::Mail, pub rooms: rooms::Rooms, pub hashing: tokio::sync::Semaphore }
 pub type App = Arc<Server>;
 
 /// Fallo que se cuenta al cliente: un código corto y estable, que la aplicación traduce.
@@ -64,6 +65,7 @@ pub fn router(app: App) -> Router {
         .route("/v1/password", post(accounts::password))
         .route("/v1/account", delete(accounts::remove))
         .route("/v1/sync", post(sync::sync))
+        .route("/v1/room", post(rooms::room))
         .layer(DefaultBodyLimit::max(4 << 20))
         .with_state(app)
 }
@@ -74,7 +76,7 @@ async fn main() {
     let start = || -> Result<App, String> {
         Ok(Arc::new(Server {
             db: db::Db::open(&var("LUMBRA_DB", "lumbra-server.db")).map_err(|e| e.to_string())?,
-            limits: Default::default(),
+            limits: Default::default(), rooms: Default::default(),
             mail: mail::Mail::new(&std::env::var("LUMBRA_SMTP").map_err(|_| "falta LUMBRA_SMTP")?, &var("LUMBRA_REMITE", "Lumbra <no-responder@localhost>"))?,
             hashing: tokio::sync::Semaphore::new(3),
         }))
@@ -87,6 +89,7 @@ async fn main() {
         let copies = std::env::var_os("LUMBRA_COPIAS").map(std::path::PathBuf::from);
         loop {
             cleaner.limits.prune();
+            cleaner.rooms.prune();
             let _ = cleaner.db.run(db::prune).await;
             if let Some(d) = copies.clone() { let _ = cleaner.db.run(move |c| db::backup(c, &d)).await; }
             tokio::time::sleep(std::time::Duration::from_secs(3600)).await;

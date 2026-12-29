@@ -12,6 +12,15 @@ cp Cargo.lock "$OUT/Cargo.lock.antes"
 FROM=$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/i-slint-core-1.19.1 | head -1)
 [ -d "$OUT/i-slint-core" ] || { cp -r "$FROM" "$OUT/i-slint-core.a" && patch -s -p1 -d "$OUT/i-slint-core.a" < scripts/slint-gestos.patch && mv "$OUT/i-slint-core.a" "$OUT/i-slint-core" || exit 1; }
 CARGO_ANDROID="$CARGO_ANDROID --config patch.crates-io.i-slint-core.path=\"$(cygpath -m "$PWD")/$OUT/i-slint-core\""
+# Slint tampoco atiende las teclas de vídeo de los mandos: se pasan como F13 a F19, que recogen el reproductor y las pantallas.
+# Skia no se publica para 32 bits: ahí se dibuja con FemtoVG, como en Windows. LUMBRA_DIBUJO=femtovg lo prueba en los demás.
+[ "$ABI" = armeabi-v7a ] && LUMBRA_DIBUJO=femtovg
+KEYS="$OUT/i-slint-backend-android-activity${LUMBRA_DIBUJO:+-$LUMBRA_DIBUJO}"
+[ -d "$KEYS" ] || { cp -r "${FROM%/*}/i-slint-backend-android-activity-1.19.1" "$KEYS.a" && for k in MediaPlayPause:F13 MediaRewind:F14 MediaSkipBackward:F14 MediaFastForward:F15 MediaSkipForward:F15 MediaNext:F16 Search:F17 MediaPlay:F18 MediaPause:F19 MediaStop:Back ButtonA:Return ButtonB:Back; do
+  sed -i "s/Keycode::${k%:*} => None,/Keycode::${k%:*} => Some(Key::${k#*:}.into()),/" "$KEYS.a/androidwindowadapter.rs"; done
+  [ -z "$LUMBRA_DIBUJO" ] || { cp scripts/android-femtovg.rs "$KEYS.a/femtovg.rs" && patch -s -p1 -d "$KEYS.a" < scripts/android-femtovg.patch || exit 1; }
+  mv "$KEYS.a" "$KEYS" || exit 1; }
+CARGO_ANDROID="$CARGO_ANDROID --config patch.crates-io.i-slint-backend-android-activity.path=\"$(cygpath -m "$PWD")/$KEYS\""
 # Donde la aplicación busca versiones nuevas. LUMBRA_CUENTAS, si está, es el servidor de cuentas.
 export LUMBRA_REPO="${LUMBRA_REPO:-xrndev/LumbraDesktop}"
 # Sin esto, el programa lleva escrita la carpeta personal de quien lo compila.

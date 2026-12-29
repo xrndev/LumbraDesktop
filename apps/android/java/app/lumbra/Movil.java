@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageInstaller;
 import android.media.AudioManager;
+import android.media.audiofx.DynamicsProcessing;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.Rational;
@@ -63,6 +64,30 @@ public final class Movil {
         int n = Math.round(v * m.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         if (n != m.getStreamVolume(AudioManager.STREAM_MUSIC)) m.setStreamVolume(AudioManager.STREAM_MUSIC, n, 0);
     }
+    /** Número con el que el reproductor abre el sonido, para poder ponerle efectos. */
+    public static int sesion(Context c) { return ((AudioManager) c.getSystemService(Context.AUDIO_SERVICE)).generateAudioSessionId(); }
+    private static DynamicsProcessing noche;
+    /** Modo noche: junta lo flojo con lo fuerte, realza la voz y pone un techo. */
+    public static void noche(int sesion, boolean si) {
+        if (Build.VERSION.SDK_INT < 28) return;
+        if (noche != null) { noche.release(); noche = null; }
+        if (!si) return;
+        try {
+            DynamicsProcessing.Config k = new DynamicsProcessing.Config.Builder(DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, false, 0, true, 3, false, 0, true).build();
+            DynamicsProcessing.Mbc m = new DynamicsProcessing.Mbc(true, true, 3);
+            // Hasta qué frecuencia, ataque, caída, proporción, umbral, codo, silencio, expansión, y ganancia antes y después.
+            m.setBand(0, new DynamicsProcessing.MbcBand(true, 200, 10, 300, 6, -34, 6, -90, 1, 0, 4));
+            m.setBand(1, new DynamicsProcessing.MbcBand(true, 4500, 10, 300, 4, -34, 6, -90, 1, 0, 13));
+            m.setBand(2, new DynamicsProcessing.MbcBand(true, 20000, 10, 300, 4, -34, 6, -90, 1, 0, 8));
+            k.setMbcAllChannelsTo(m);
+            k.setLimiterAllChannelsTo(new DynamicsProcessing.Limiter(true, true, 0, 1, 80, 10, -5, 0));
+            noche = new DynamicsProcessing(0, sesion, k);
+            noche.setEnabled(true);
+        } catch (RuntimeException e) {
+            android.util.Log.w("lumbra", "modo noche", e);
+        }
+    }
+    public static void widget(Activity a) { Portada.renueva(a); }
     public static float brillo(Activity a) {
         float b = a.getWindow().getAttributes().screenBrightness;
         return b >= 0 ? b : Settings.System.getInt(a.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128) / 255f;

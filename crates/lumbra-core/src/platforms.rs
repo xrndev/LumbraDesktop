@@ -40,7 +40,7 @@ const QUERY: &str = r#"query L($c: Country!, $l: Language!, $p: [String!]) {
   shows: popularTitles(country: $c, first: 40, sortBy: POPULAR, filter: {packages: $p, objectTypes: [SHOW]}) { edges { node { ...T } } }
   movies: popularTitles(country: $c, first: 40, sortBy: POPULAR, filter: {packages: $p, objectTypes: [MOVIE]}) { edges { node { ...T } } }
 }
-fragment T on MovieOrShow { objectType content(country: $c, language: $l) { title shortDescription originalReleaseYear posterUrl backdrops { backdropUrl } externalIds { imdbId tmdbId } } }"#;
+fragment T on MovieOrShow { objectType content(country: $c, language: $l) { title shortDescription originalReleaseYear posterUrl scoring { imdbScore } backdrops { backdropUrl } externalIds { imdbId tmdbId } } }"#;
 const BROWSE: &str = r#"query B($c: Country!, $l: Language!, $f: TitleFilter, $s: PopularTitlesSorting!, $a: String) {
   popularTitles(country: $c, first: 60, after: $a, sortBy: $s, filter: $f) { pageInfo { endCursor hasNextPage } edges { node {
     objectType content(country: $c, language: $l) { title shortDescription originalReleaseYear posterUrl ageCertification scoring { imdbScore } backdrops { backdropUrl } externalIds { imdbId tmdbId } } } } }
@@ -50,8 +50,8 @@ const FIND: &str = r#"query F($c: Country!, $l: Language!, $f: TitleFilter) {
   popularTitles(country: $c, first: 10, filter: $f) { edges { node { id content(country: $c, language: $l) { externalIds { imdbId } } } } }
 }"#;
 const DETAILS: &str = r#"query D($i: ID!, $c: Country!, $l: Language!) { node(id: $i) {
-  ... on MovieOrShow { content(country: $c, language: $l) { shortDescription genres { shortName translation(language: $l) } }
-    similarTitlesV2(country: $c, first: 30) { edges { node { objectType content(country: $c, language: $l) { title shortDescription originalReleaseYear posterUrl ageCertification genres { shortName } backdrops { backdropUrl } externalIds { imdbId tmdbId } } } } } }
+  ... on MovieOrShow { content(country: $c, language: $l) { shortDescription scoring { imdbScore } credits { role name characterName } genres { shortName translation(language: $l) } }
+    similarTitlesV2(country: $c, first: 30) { edges { node { objectType content(country: $c, language: $l) { title shortDescription originalReleaseYear posterUrl ageCertification scoring { imdbScore } genres { shortName } backdrops { backdropUrl } externalIds { imdbId tmdbId } } } } } }
   ... on Show { seasons { episodes { content(country: $c, language: $l) { title shortDescription seasonNumber episodeNumber } } } }
 } }"#;
 
@@ -64,13 +64,19 @@ pub struct Details {
     pub similar: Vec<Similar>,
     /// Código y nombre.
     #[serde(default)] pub genres: Vec<(String, String)>,
+    /// Nota de IMDb.
+    #[serde(default)] pub rating: Option<String>,
+    /// Actores y sus personajes, los principales primero.
+    #[serde(default)] pub cast: Vec<(String, String)>,
 }
+/// Actores que se guardan de cada obra.
+pub const CAST: usize = 24;
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Similar { pub id: String, pub kind: String, pub name: String, pub poster: Option<String>, pub background: Option<String>, pub year: String, pub overview: String, pub kids: bool,
     /// Códigos de sus géneros.
-    #[serde(default)] pub genres: Vec<String> }
+    #[serde(default)] pub genres: Vec<String>, #[serde(default)] pub rating: Option<String> }
 impl Similar {
-    pub fn meta(&self) -> Meta { Meta { id: self.id.clone(), kind: self.kind.clone(), name: self.name.clone(), poster: self.poster.clone(), background: self.background.clone(), description: Some(self.overview.clone()), release_info: Some(self.year.clone()), ..Default::default() } }
+    pub fn meta(&self) -> Meta { Meta { id: self.id.clone(), kind: self.kind.clone(), name: self.name.clone(), poster: self.poster.clone(), background: self.background.clone(), description: Some(self.overview.clone()), release_info: Some(self.year.clone()), imdb_rating: self.rating.clone(), ..Default::default() } }
 }
 
 /// Se busca por título y se confirma con el id de IMDb.
@@ -94,10 +100,15 @@ async fn details_at(client: &reqwest::Client, url: &str, imdb: &str, names: &[&s
     }).collect();
     let similar = node["similarTitlesV2"]["edges"].as_array().into_iter().flatten().filter_map(|e| {
         let m = title(&e["node"])?;
-        Some(Similar { genres: e["node"]["content"]["genres"].as_array().into_iter().flatten().filter_map(|g| g["shortName"].as_str().map(Into::into)).collect(), kids: suitable(e["node"]["content"]["ageCertification"].as_str().unwrap_or(""), country), id: m.id, kind: m.kind, name: m.name, poster: m.poster, background: m.background, year: m.release_info.unwrap_or_default(), overview: m.description.unwrap_or_default() })
+        Some(Similar { genres: e["node"]["content"]["genres"].as_array().into_iter().flatten().filter_map(|g| g["shortName"].as_str().map(Into::into)).collect(), kids: suitable(e["node"]["content"]["ageCertification"].as_str().unwrap_or(""), country), id: m.id, kind: m.kind, name: m.name, rating: m.imdb_rating, poster: m.poster, background: m.background, year: m.release_info.unwrap_or_default(), overview: m.description.unwrap_or_default() })
     }).collect();
     let genres = node["content"]["genres"].as_array().into_iter().flatten().filter_map(|g| Some((g["shortName"].as_str()?.into(), g["translation"].as_str()?.into()))).collect();
-    Ok(Details { overview: text(&node["content"]["shortDescription"]), episodes, similar, genres })
+    let mut cast: Vec<(String, String)> = Vec::new();
+    for c in node["content"]["credits"].as_array().into_iter().flatten().filter(|c| c["role"] == "ACTOR") {
+        let name = text(&c["name"]);
+        if !name.is_empty() && cast.len() < CAST && !cast.iter().any(|x| x.0 == name) { cast.push((name, text(&c["characterName"]))) }
+    }
+    Ok(Details { overview: text(&node["content"]["shortDescription"]), episodes, similar, genres, rating: score(&node["content"]), cast })
 }
 
 /// Semana y media: las series en emisión van sumando episodios.
@@ -106,10 +117,14 @@ const AGE: i64 = 7 * 86_400;
 pub async fn saved_details(client: &reqwest::Client, store: &crate::store::Store, imdb: &str, names: &[&str], series: bool, country: &str, language: &str) -> Result<Details> {
     let key = format!("details:{country}:{language}:{imdb}");
     let saved = store.cached(&key)?.and_then(|(b, age)| Some((serde_json::from_str::<Details>(&b).ok()?, age)));
-    // Las guardadas por versiones anteriores no tienen géneros.
-    if let Some((d, age)) = &saved && *age < if d.genres.is_empty() { 86_400 } else { AGE } { return Ok(d.clone()) }
+    // Las guardadas por versiones anteriores no tienen géneros o reparto.
+    if let Some((d, age)) = &saved && *age < if d.genres.is_empty() || d.cast.is_empty() { 86_400 } else { AGE } { return Ok(d.clone()) }
     match details(client, imdb, names, series, country, language).await {
-        Ok(d) => { store.save_cache(&key, &serde_json::to_string(&d)?)?; Ok(d) }
+        Ok(d) => {
+            store.save_cache(&key, &serde_json::to_string(&d)?)?;
+            if let Some(r) = &d.rating { store.save_cache(&format!("rating:{imdb}"), r)? }
+            Ok(d)
+        }
         // Lo guardado, aunque sea viejo, es mejor que nada.
         Err(e) => saved.map(|s| s.0).ok_or(e),
     }
@@ -196,6 +211,7 @@ async fn fetch_at(client: &reqwest::Client, url: &str, code: &str, country: &str
     Ok(out)
 }
 
+fn score(content: &Value) -> Option<String> { content["scoring"]["imdbScore"].as_f64().filter(|n| *n > 0.0).map(|n| format!("{n:.1}")) }
 fn title(node: &Value) -> Option<Meta> {
     // Las novedades de una serie llegan como temporada.
     let t = if node["show"].is_object() { &node["show"] } else { node };
@@ -211,7 +227,7 @@ fn title(node: &Value) -> Option<Meta> {
         background: image(&c["backdrops"][0]["backdropUrl"], "s1440"),
         description: s(&c["shortDescription"]),
         release_info: c["originalReleaseYear"].as_u64().map(|y| y.to_string()),
-        imdb_rating: c["scoring"]["imdbScore"].as_f64().map(|n| format!("{n:.1}")),
+        imdb_rating: score(c),
         tmdb_id: c["externalIds"]["tmdbId"].as_str().and_then(|i| i.parse().ok()),
         ..Default::default()
     })
@@ -254,12 +270,13 @@ mod tests {
         let (base, log) = http::mock::serve(|_, body| (200, if body.contains("query F") {
             json!({ "data": { "popularTitles": { "edges": [{ "node": { "id": "ts1", "content": { "externalIds": { "imdbId": "tt9" } } } }, { "node": { "id": "ts2", "content": { "externalIds": { "imdbId": if body.contains("Original") { "tt5" } else { "tt8" } } } } }] } } })
         } else {
-            json!({ "data": { "node": { "content": { "shortDescription": " Hola " }, "similarTitlesV2": { "edges": [{ "node": node("SHOW", "tt3") }, { "node": node("SHOW", "") }] },
+            json!({ "data": { "node": { "content": { "shortDescription": " Hola ", "scoring": { "imdbScore": 8.0 }, "credits": [{ "role": "DIRECTOR", "name": "Dina" }, { "role": "ACTOR", "name": "Ana", "characterName": "Lía" }, { "role": "ACTOR", "name": "Ana", "characterName": "Otra" }, { "role": "ACTOR", "name": "Bea", "characterName": null }] }, "similarTitlesV2": { "edges": [{ "node": node("SHOW", "tt3") }, { "node": node("SHOW", "") }] },
                 "seasons": [{ "episodes": [{ "content": { "title": "Piloto", "shortDescription": null, "seasonNumber": 1, "episodeNumber": 1 } }, { "content": null }] }] } } })
         }.to_string())).await;
         let c = http::client().unwrap();
         let d = details_at(&c, &base, "tt5", &["Traducido", "Traducido", "Original"], true, "ES", "es").await.unwrap();
         assert_eq!((d.overview.as_str(), d.episodes, d.similar.len()), ("Hola", vec![(1, 1, "Piloto".to_string(), String::new())], 1));
+        assert_eq!((d.rating.as_deref(), d.cast), (Some("8.0"), vec![("Ana".to_string(), "Lía".to_string()), ("Bea".to_string(), String::new())]));
         // Dos búsquedas, sin repetir el título, y la ficha.
         assert_eq!(log.lock().unwrap().len(), 3);
         assert!(log.lock().unwrap()[2].contains(r#""i":"ts2""#));

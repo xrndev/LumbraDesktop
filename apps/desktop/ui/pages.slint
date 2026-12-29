@@ -1,8 +1,8 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, Button, RoundButton, Chip, Badge, Field, Spinner } from "widgets.slint";
+import { Icon, Button, RoundButton, Chip, Badge, Flags, Field, Spinner, Faces } from "widgets.slint";
 import { Rails } from "rails.slint";
-import { Page, Poster, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, CardMenu, Source, SettingRow, Downloads, Pair, Report, Welcome, Choose, Summary } from "backend.slint";
+import { Page, Poster, Ui, Catalog, Details, Sources, Config, Lists, Browse, Services, Pin, Account, CardMenu, Source, SettingRow, Downloads, Pair, Report, Welcome, Choose, Room, Summary } from "backend.slint";
 
 // Base de cada pantalla: recupera el foco del teclado al volver del menú lateral.
 component Screen inherits Rectangle {
@@ -15,7 +15,7 @@ component Screen inherits Rectangle {
     background: Theme.bg;
     callback entered();
     // Al cerrar el panel de listas el foco vuelve a la pantalla.
-    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || Account.open || CardMenu.open || Pair.open || Report.open || Welcome.open || Choose.open || Summary.open;
+    in property <bool> covered: Lists.open || Browse.open || Services.open || Pin.open || Account.open || CardMenu.open || Pair.open || Report.open || Welcome.open || Choose.open || Room.open || Summary.open;
     changed covered => { if (!self.covered && !Ui.nav) { scope.focus(); } }
     changed nav => { if (!self.nav) { if (root.grab-on-open) { scope.focus(); } else { root.entered(); } } }
     init => { if (!Ui.nav && root.grab-on-open) { scope.focus(); } }
@@ -23,6 +23,8 @@ component Screen inherits Rectangle {
         width: 0px; height: 0px;
         accessible-role: groupbox; accessible-label: root.spoken; accessible-live-region: polite;
         key-pressed(e) => {
+            // Tecla de buscar del mando.
+            if (e.text == Key.F17) { Ui.go(Page.search); return accept; }
             if (root.key(e.text)) { return accept; }
             if (e.text == Key.Escape || e.text == Key.Backspace || e.text == Key.Back) { Ui.back(); return accept; }
             reject
@@ -170,17 +172,34 @@ export component CalendarPage inherits Screen {
 
 export component DetailsPage inherits Screen {
     spoken: root.zone == 0 ? (root.button == 0 ? Details.item.title + ". " + Details.item.resume : root.button == 1 ? @tr("Elegir fuente") : Details.item.in-library ? @tr("En tu biblioteca") : @tr("Guardar"))
-        : root.zone == 1 ? Details.actions[root.action].name
-        : root.zone == 2 ? (Details.seasons[root.chip] == 0 ? @tr("Especiales") : @tr("Temporada {}", Details.seasons[root.chip]))
+        : root.zone == 1 ? (root.action < root.first ? @tr("Reparto") : Details.actions[root.action - root.first].name)
+        : root.zone == 2 ? Details.cast[root.face].name + ", " + Details.cast[root.face].role
+        : root.zone == 3 ? (Details.seasons[root.chip] == 0 ? @tr("Especiales") : @tr("Temporada {}", Details.seasons[root.chip]))
         : root.mark ? @tr("Marcar como visto") : Details.episodes[root.pick].number + ". " + Details.episodes[root.pick].title;
-    // Zona con el foco: 0 botones, 1 acciones, 2 temporadas, 3 episodios
-    property <int> zone; property <int> action; property <bool> mark; property <int> button; property <int> pick; property <int> chip;
+    // Zona con el foco: 0 botones, 1 acciones, 2 reparto, 3 temporadas, 4 episodios
+    property <int> zone; property <int> face;
+    // En una serie el reparto quita sitio a los episodios: si no sobra, se abre con su botón.
+    property <bool> room: !Details.item.series || root.low || root.height >= 880px;
+    property <bool> unfolded;
+    property <bool> faces: Details.cast.length > 0 && (root.room || root.unfolded);
+    property <bool> foldable: Details.cast.length > 0 && !root.room;
+    property <length> faces-h: root.faces ? 178px : 0px;
+    // El botón del reparto va delante de los demás.
+    property <int> first: root.foldable ? 1 : 0;
+    property <int> chips: Details.actions.length + root.first;
+    function step(by: int) {
+        root.mark = false;
+        root.zone = max(0, root.zone + by);
+        if (root.zone == 2 && !root.faces) { root.zone += by; }
+        if (root.zone > 2 && Details.episodes.length == 0) { root.zone = root.faces ? 2 : 1; }
+    }
+    function act(i: int) { if (root.foldable && i == 0) { root.unfolded = !root.unfolded; } else if (i < root.chips) { Details.action(Details.actions[i - root.first].id); } } property <int> action; property <bool> mark; property <int> button; property <int> pick; property <int> chip;
     property <length> row-h: 92px;
     // Móvil tumbado: la ficha no cabe con los episodios, así que se desplaza todo junto.
     property <bool> low: root.height < 480px;
     function follow() {
         if (!root.low) { return; }
-        sheet.content-y = root.zone < 2 ? 0px : min(0px, max(root.height - sheet.content-height, root.zone == 2 ? 12px - root.below : (root.height - root.row-h) / 2 - root.below - 50px - root.pick * root.row-h));
+        sheet.content-y = root.zone < 2 ? 0px : min(0px, max(root.height - sheet.content-height, root.zone == 2 ? 12px - root.below + root.faces-h : root.zone == 3 ? 12px - root.below : (root.height - root.row-h) / 2 - root.below - 50px - root.pick * root.row-h));
     }
     changed zone => { follow(); }
     changed pick => { follow(); }
@@ -194,17 +213,17 @@ export component DetailsPage inherits Screen {
     }
     key(t) => {
         if (t == Key.LeftArrow) {
-            if (zone == 0 && button > 0) { button -= 1; } else if (zone == 1 && action > 0) { action -= 1; } else if (zone == 2 && chip > 0) { season(-1); } else if (zone == 3 && mark) { mark = false; } else { Ui.nav = true; }
+            if (zone == 0 && button > 0) { button -= 1; } else if (zone == 1 && action > 0) { action -= 1; } else if (zone == 2 && face > 0) { face -= 1; } else if (zone == 3 && chip > 0) { season(-1); } else if (zone == 4 && mark) { mark = false; } else { Ui.nav = true; }
             return true;
         }
-        if (t == Key.RightArrow) { if (zone == 0) { button = min(2, button + 1); } else if (zone == 1) { action = max(0, min(Details.actions.length - 1, action + 1)); } else if (zone == 2) { season(1); } else { mark = true; } return true; }
+        if (t == Key.RightArrow) { if (zone == 0) { button = min(2, button + 1); } else if (zone == 1) { action = max(0, min(root.chips - 1, action + 1)); } else if (zone == 2) { face = min(Details.cast.length - 1, face + 1); } else if (zone == 3) { season(1); } else { mark = true; } return true; }
         if (t == Key.DownArrow) {
-            if (zone == 3) { pick = min(Details.episodes.length - 1, pick + 1); reveal(); } else if (zone == 0 || Details.episodes.length > 0) { zone += 1; mark = false; }
+            if (zone == 4) { pick = min(Details.episodes.length - 1, pick + 1); reveal(); } else { step(1); }
             return true;
         }
-        if (t == Key.UpArrow) { if (zone == 3 && pick > 0) { pick -= 1; reveal(); } else if (zone > 0) { zone -= 1; } return true; }
+        if (t == Key.UpArrow) { if (zone == 4 && pick > 0) { pick -= 1; reveal(); } else if (zone > 0) { step(-1); } return true; }
         if (t == Key.Return) {
-            if (zone == 0) { if (button == 0) { Details.play(); } else if (button == 1) { Details.sources(); } else { Details.save(); } } else if (zone == 1) { if (action < Details.actions.length) { Details.action(Details.actions[action].id); } } else if (zone == 3) { if (mark) { Details.mark(pick); } else { Details.episode(pick); } }
+            if (zone == 0) { if (button == 0) { Details.play(); } else if (button == 1) { Details.sources(); } else { Details.save(); } } else if (zone == 1) { act(action); } else if (zone == 2) { Details.person(face); } else if (zone == 4) { if (mark) { Details.mark(pick); } else { Details.episode(pick); } }
             return true;
         }
         return false;
@@ -216,7 +235,7 @@ export component DetailsPage inherits Screen {
         Rectangle { background: @linear-gradient(0deg, Theme.bg 0%, Theme.clear 70%); }
     }
     // Las temporadas van debajo de la ficha, mida lo que mida.
-    property <length> below: max(info.y + info.preferred-height + 22px, root.low ? 0px : min(400px, root.height * 0.49));
+    property <length> below: max(info.y + info.preferred-height + 22px + root.faces-h, root.low ? 0px : min(400px, root.height * 0.49));
     sheet := Flickable {
     content-width: self.width; interactive: root.low;
     content-height: root.low && Details.item.series ? root.below + 62px + Details.episodes.length * root.row-h : root.low ? max(self.height, root.below) : self.height;
@@ -225,13 +244,13 @@ export component DetailsPage inherits Screen {
         Text { text: Details.item.title; color: Theme.text; font-size: root.height < 700px ? 34px : 46px; font-weight: 800; wrap: word-wrap; }
         HorizontalLayout {
             spacing: 16px; alignment: start;
-            if Details.item.rating != "": Text { text: "★ " + Details.item.rating; color: Theme.gold; font-size: 15px; font-weight: 700; }
+            if Details.item.rating != "": Text { text: "IMDb ★ " + Details.item.rating; color: Theme.gold; font-size: 15px; font-weight: 700; }
             if Details.item.year != "": Text { text: Details.item.year; color: Theme.text; font-size: 15px; }
             if Details.item.runtime != "": Text { text: Details.item.runtime; color: Theme.text; font-size: 15px; }
             Text { text: Details.item.genres; color: Theme.muted; font-size: 15px; }
         }
         Text { text: Details.item.description; color: #ddd5cf; font-size: 16px; wrap: word-wrap; overflow: elide; max-height: root.low ? 64px : Details.item.series ? 88px : 200px; }
-        if Details.item.cast != "" && !Details.item.series: Text { text: Details.item.cast; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+        if Details.item.cast != "" && !Details.item.series && Details.cast.length == 0: Text { text: Details.item.cast; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
         HorizontalLayout {
             spacing: 14px; alignment: start; padding-top: 6px;
             Button { primary: true; icon: Icons.play; text: Details.item.resume; focused: root.zone == 0 && root.button == 0 && !Ui.nav; clicked => { Details.play(); } }
@@ -243,14 +262,17 @@ export component DetailsPage inherits Screen {
         }
         HorizontalLayout {
             spacing: 10px; alignment: start;
-            for a[i] in Details.actions: Chip { text: a.name; active: a.active; focused: root.zone == 1 && root.action == i && !Ui.nav; clicked => { root.zone = 1; root.action = i; Details.action(a.id); } }
+            if root.foldable: Chip { text: @tr("Reparto"); active: root.unfolded; focused: root.zone == 1 && root.action == 0 && !Ui.nav; clicked => { root.zone = 1; root.action = 0; root.unfolded = !root.unfolded; } }
+            for a[i] in Details.actions: Chip { text: a.name; active: a.active; focused: root.zone == 1 && root.action == i + root.first && !Ui.nav; clicked => { root.zone = 1; root.action = i + root.first; Details.action(a.id); } }
         }
     }
+    if root.faces: Text { x: Theme.gutter; y: info.y + info.preferred-height + 20px; text: @tr("Reparto"); color: Theme.text; font-size: 18px; font-weight: 700; }
+    if root.faces: Faces { x: Theme.gutter - 12px; y: info.y + info.preferred-height + 52px; width: root.width - Theme.gutter; faces: Details.cast; pick: root.zone == 2 && !Ui.nav ? root.face : -1; chosen(i) => { root.zone = 2; root.face = i; Details.person(i); } }
     if Details.loading: Spinner { x: Theme.gutter; y: root.below + 20px; }
     if Details.item.series: HorizontalLayout {
         x: Theme.gutter - max(0, root.chip - 6) * 130px; y: root.below; spacing: 10px; width: self.preferred-width;
         for s[i] in Details.seasons: Chip {
-            text: s == 0 ? @tr("Especiales") : @tr("Temporada {}", s); active: s == Details.season; focused: root.zone == 2 && root.chip == i && !Ui.nav;
+            text: s == 0 ? @tr("Especiales") : @tr("Temporada {}", s); active: s == Details.season; focused: root.zone == 3 && root.chip == i && !Ui.nav;
             clicked => { root.chip = i; root.pick = 0; Details.select-season(s); }
         }
     }
@@ -261,21 +283,21 @@ export component DetailsPage inherits Screen {
             height: root.row-h;
             Rectangle {
                 y: 4px; height: parent.height - 8px; border-radius: 14px;
-                background: root.zone == 3 && root.pick == i && !Ui.nav ? Theme.raised : et.has-hover || et2.has-hover ? Theme.surface : transparent;
-                Rectangle { x: 0; width: 4px; height: 46px; border-radius: 2px; background: Theme.accent; visible: root.zone == 3 && root.pick == i && !Ui.nav; }
+                background: root.zone == 4 && root.pick == i && !Ui.nav ? Theme.raised : et.has-hover || et2.has-hover ? Theme.surface : transparent;
+                Rectangle { x: 0; width: 4px; height: 46px; border-radius: 2px; background: Theme.accent; visible: root.zone == 4 && root.pick == i && !Ui.nav; }
                 Text { x: 18px; width: 40px; text: e.number; color: e.watched ? Theme.muted : Theme.gold; font-size: 22px; font-weight: 800; horizontal-alignment: center; }
                 Text { x: 76px; y: 14px; width: parent.width - 240px; text: e.title; color: e.watched ? Theme.muted : Theme.text; font-size: 16px; font-weight: 700; overflow: elide; }
                 Text { x: 76px; y: 38px; width: parent.width - 240px; height: 38px; text: e.overview; color: Theme.muted; font-size: 13px; wrap: word-wrap; overflow: elide; }
                 Text { x: parent.width - self.width - 72px; text: e.date; color: Theme.muted; font-size: 13px; }
                 if e.progress > 0: Rectangle { x: 76px; y: parent.height - 5px; width: 160px; height: 3px; border-radius: 2px; background: #ffffff20; Rectangle { x: 0; width: parent.width * e.progress; border-radius: 2px; background: Theme.accent; } }
-                et := TouchArea { mouse-cursor: pointer; clicked => { root.zone = 3; root.pick = i; root.mark = false; Details.episode(i); } }
+                et := TouchArea { mouse-cursor: pointer; clicked => { root.zone = 4; root.pick = i; root.mark = false; Details.episode(i); } }
                 Rectangle {
                     x: parent.width - 56px; width: 40px; height: 40px; border-radius: 20px;
                     accessible-role: AccessibleRole.button; accessible-label: @tr("Marcar como visto"); accessible-action-default => { Details.mark(i); }
                     background: e.watched ? Theme.ember.with-alpha(0.22) : et2.has-hover ? #ffffff26 : #ffffff10;
-                    border-width: root.zone == 3 && root.pick == i && root.mark && !Ui.nav ? 2px : 0px; border-color: Theme.ember;
+                    border-width: root.zone == 4 && root.pick == i && root.mark && !Ui.nav ? 2px : 0px; border-color: Theme.ember;
                     Icon { path: Icons.check; width: 18px; tint: e.watched ? Theme.gold : Theme.muted; }
-                    et2 := TouchArea { mouse-cursor: pointer; clicked => { root.zone = 3; root.pick = i; Details.mark(i); } }
+                    et2 := TouchArea { mouse-cursor: pointer; clicked => { root.zone = 4; root.pick = i; Details.mark(i); } }
                 }
             }
         }
@@ -326,7 +348,7 @@ export component SourcesPage inherits Screen {
                 service := Text { x: 104px; y: 14px; text: s.debrid; color: s.cached == 1 ? Theme.gold : s.cached == 2 ? Theme.ember : Theme.muted; font-size: 15px; font-weight: 700; }
                 Text { x: 104px + (s.debrid == "" ? 0px : service.preferred-width + 10px); y: 14px; width: parent.width - self.x - 270px; text: s.title; color: Theme.text; font-size: 15px; font-weight: 600; overflow: elide; }
                 // Si no caben todas las etiquetas, se cortan antes del origen.
-                Rectangle { x: 104px; y: 46px; width: max(0px, where.x - self.x - 14px); height: 26px; clip: true; HorizontalLayout { x: 0; y: 0; width: self.preferred-width; spacing: 7px; for t in s.tags: Badge { tag: t; } } }
+                Rectangle { x: 104px; y: 46px; width: max(0px, where.x - self.x - 14px); height: 26px; clip: true; HorizontalLayout { x: 0; y: 0; width: self.preferred-width; spacing: 7px; Flags { audio: s.audio; subs: s.subs; } Rectangle { width: s.audio.length + s.subs.length > 0 ? 2px : 0px; } for t in s.tags: Badge { tag: t; } } }
                 Text { x: parent.width - self.width - 72px; y: 14px; width: min(self.preferred-width, 190px); text: s.origin; color: Theme.text; font-size: 14px; font-weight: 700; overflow: elide; }
                 where := HorizontalLayout {
                     x: parent.width - self.width - 72px; y: 46px; width: self.preferred-width; height: 24px; spacing: 8px;

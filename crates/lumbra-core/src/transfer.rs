@@ -47,6 +47,11 @@ fn decode(text: &str) -> Option<(String, u8, u8)> {
     Some((clean, (n >> 52) as u8, (n >> 44) as u8))
 }
 
+/// Código al azar, con las mismas letras, para otros usos.
+pub fn random_code() -> Result<String> { let r = u64::from_le_bytes(random()?); Ok(encode(Ipv4Addr::from((r >> 48) as u32), r)) }
+/// Sin separadores ni letras dudosas. Nada si no puede ser un código.
+pub fn clean(text: &str) -> Option<String> { decode(text).map(|d| d.0) }
+
 /// Texto del código QR.
 pub fn to_qr(code: &str) -> String { format!("LUMBRA:{}", code.replace('-', "")) }
 /// Nada si es un código de otra cosa.

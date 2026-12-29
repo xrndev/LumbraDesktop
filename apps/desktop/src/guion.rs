@@ -126,6 +126,12 @@ pub fn start(app: &Rc<App>) -> Option<Timer> {
             },
             "frame" => { WANTED.set(Some(out.join(format!("{arg}.png")))); app.ui.window().request_redraw(); until = Instant::now() + Duration::from_millis(300); }
             "size" => { let n: Vec<f32> = arg.split(' ').filter_map(|v| v.parse().ok()).collect(); if let &[w, h] = n.as_slice() { app.ui.window().set_size(slint::LogicalSize::new(w, h)) } until = Instant::now() + Duration::from_millis(400) }
+            // Ficha de una obra sin buscarla: "open id tipo nombre".
+            "open" => { let p: Vec<&str> = arg.splitn(3, ' ').collect(); if let &[id, kind, name] = p.as_slice() { app.open_item(crate::shelf::Card { id: id.into(), kind: kind.into(), name: name.into(), ..Default::default() }) } }
+            // Salas: "room new" crea una, "room save fichero" guarda su código y "room join fichero" entra.
+            "room" => match arg.split_once(' ') { Some(("save", f)) => { let _ = std::fs::write(f, app.ui.global::<crate::Room>().get_code().as_str()); } Some(("join", f)) => app.enter_room(std::fs::read_to_string(f).ok().as_deref()), _ => app.enter_room(None) },
+            "clock" => log += &format!("{arg}: {} pausa={} sala={}\n", app.player.get("time-pos").unwrap_or_default(), app.player.get("pause").unwrap_or_default(), app.in_room()),
+            "language" => { app.st.borrow_mut().settings.language = arg.into(); app.apply_settings() }
             "restore" => app.restore_file(arg),
             "reset" => drop(report("")),
             "report" => log += &report(arg),

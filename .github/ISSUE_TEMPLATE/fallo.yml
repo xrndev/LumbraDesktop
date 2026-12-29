@@ -1,0 +1,15 @@
+name: Fallo / Bug
+description: Algo no funciona
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: Qué pasa y qué esperabas / What happens, placeholder: Pasos para repetirlo }
+    validations: { required: true }
+  - type: dropdown
+    attributes: { label: Plataforma / Platform, options: [Windows, Android, Android TV, Fire TV, Servidor / Server] }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Versión de Lumbra y aparato / Version and device }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Informe de errores / Error report, description: "Ajustes > Informe de errores. No lleva claves ni direcciones; aun así, míralo antes de pegarlo.", render: text }

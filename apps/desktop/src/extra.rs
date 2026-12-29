@@ -5,8 +5,8 @@ use crate::shelf::Card;
 use crate::*;
 use lumbra_core::addon::Meta;
 use lumbra_core::platforms::{self, Details as Found};
-use lumbra_core::store::Progress;
-use lumbra_core::{time, tmdb};
+use lumbra_core::store::{Progress, Vote};
+use lumbra_core::{Error, people, time, tmdb};
 use slint::ComponentHandle;
 use std::rc::Rc;
 
@@ -51,16 +51,77 @@ impl App {
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             platforms::saved_details(&http, &store, &id, &names, series, &country, language).await.map_err(|e| note!("ficha: {e}")).ok()
         }, move |a, d: Option<Found>| {
+            a.load_cast(epoch, d.as_ref().map(|d| d.cast.clone()).unwrap_or_default());
             let Some(d) = d else { return };
             {
                 let st = &mut *a.st.borrow_mut();
                 if st.detail_epoch != epoch { return }
                 let Some(o) = &mut st.open else { return };
                 translate(&mut o.meta, &d, overview);
+                if d.rating.is_some() { o.meta.imdb_rating = d.rating.clone() }
                 o.similar = d.similar.into_iter().filter(|s| !st.kids || s.kids).collect();
             }
             if a.page() == Page::Details { a.show_detail() }
         });
+    }
+
+    fn load_cast(self: &Rc<Self>, epoch: u64, known: Vec<(String, String)>) {
+        let (id, series) = { let st = self.st.borrow(); let Some(o) = st.open.as_ref().filter(|_| st.detail_epoch == epoch) else { return }; (o.meta.id.clone(), o.meta.kind == "series") };
+        // Mientras llegan las fotos ya se ven los nombres.
+        if !known.is_empty() { self.put_cast(epoch, known.iter().map(|(name, role)| people::Actor { name: name.clone(), role: role.clone(), photo: None }).collect()) }
+        let (http, store) = (self.http.clone(), self.store.clone());
+        self.task(async move { people::cast(&http, &store, &id, series, &known).await }, move |a, r| match r { Ok(v) => a.put_cast(epoch, v), Err(e) => note!("reparto: {e}") });
+    }
+    fn put_cast(self: &Rc<Self>, epoch: u64, cast: Vec<people::Actor>) {
+        { let st = &mut *self.st.borrow_mut(); if st.detail_epoch != epoch { return } let Some(o) = &mut st.open else { return }; o.cast = cast }
+        self.show_cast();
+    }
+    fn show_cast(self: &Rc<Self>) {
+        let (cast, epoch) = { let st = self.st.borrow(); (st.open.as_ref().map(|o| o.cast.clone()).unwrap_or_default(), st.detail_epoch) };
+        let faces = Rc::new(slint::VecModel::from_iter(cast.iter().map(|c| Face { name: c.name.as_str().into(), role: c.role.as_str().into(), letter: c.name.chars().next().unwrap_or(' ').to_uppercase().to_string().into(), ..Default::default() })));
+        let d = self.ui.global::<Details>();
+        d.set_cast(faces.into());
+        let size = (72.0 * self.ui.window().scale_factor().clamp(1.0, 2.5)) as u32;
+        for (i, url) in cast.into_iter().enumerate().filter_map(|(i, c)| Some((i, c.photo?))) {
+            let images = self.images();
+            self.task(async move { images.load(&url, size, size).await }, move |a, r| {
+                use slint::Model;
+                if a.st.borrow().detail_epoch != epoch { return }
+                let m = a.ui.global::<Details>().get_cast();
+                if let Ok(b) = r && let Some(mut f) = m.row_data(i) { f.image = slint::Image::from_rgb8(b); m.set_row_data(i, f) }
+            });
+        }
+    }
+    /// Otras obras de un actor, en una cuadrícula de la que se vuelve a la ficha.
+    pub fn open_person(self: &Rc<Self>, i: usize) {
+        let (name, epoch, language) = { let st = self.st.borrow(); let Some(c) = st.open.as_ref().filter(|_| !st.kids).and_then(|o| o.cast.get(i)) else { return }; (c.name.clone(), st.detail_epoch, crate::settings::region(&st.settings.language).1) };
+        let (http, store) = (self.http.clone(), self.store.clone());
+        self.say(name.as_str().into());
+        self.task(async move {
+            let key = format!("persona:{language}:{}", name.trim().chars().map(lumbra_core::lang::fold).collect::<String>());
+            if let Some((b, age)) = store.cached(&key)? && age < 14 * 86_400 && let Ok(Some(p)) = serde_json::from_str::<Option<people::Person>>(&b) { return Ok(Some(p)) }
+            let p = people::find(&http, &name, language).await?;
+            store.save_cache(&key, &serde_json::to_string(&p)?)?;
+            Ok::<_, Error>(p)
+        }, move |a, r| {
+            if a.page() != Page::Details || a.st.borrow().detail_epoch != epoch { return }
+            match r {
+                Ok(Some(p)) if !p.works.is_empty() => a.leave_detail(p.name, p.works.iter().map(|w| a.rated(crate::app::from_meta(&w.meta()))).collect()),
+                r => { if let Err(e) = r { note!("personas: {e}") } a.say(a.ui.global::<Str>().get_nothing()) }
+            }
+        });
+    }
+    /// Cuadrícula abierta desde la ficha: al volver tiene que aparecer esta, no la última abierta desde allí.
+    fn leave_detail(self: &Rc<Self>, title: String, cards: Vec<Card>) {
+        {
+            let st = &mut *self.st.borrow_mut();
+            let Some(o) = st.open.take() else { return };
+            let image = self.ui.global::<Details>().get_item().image;
+            st.trail.push((o, image, std::mem::take(&mut st.browsing)));
+            st.detail_epoch += 1;
+        }
+        self.start_browse(Browsing::fixed(title, cards));
+        self.show(Page::Browse);
     }
 
     /// Botones de la segunda fila de la ficha.
@@ -72,6 +133,8 @@ impl App {
         let mut v = Vec::new();
         if !o.meta.trailers.is_empty() && !st.kids { v.push(row("trailer", t.get_trailer(), false)) }
         if !o.similar.is_empty() { v.push(row("similar", t.get_similar(), false)) }
+        let vote = self.store.vote(st.profile, &o.meta.id);
+        if o.meta.id.starts_with("tt") { v.push(row("like", t.get_like(), vote == Some(true))); v.push(row("dislike", t.get_dislike(), vote == Some(false))) }
         v.push(row("download", t.get_download_action(), false));
         if o.shown.len() > 1 { v.push(row("season", t.get_download_season(), false)) }
         if o.meta.kind == "series" && !o.meta.videos.is_empty() { v.push(row("auto", t.get_auto_download(), self.is_auto(&o.meta.id, st.profile))) }
@@ -104,11 +167,23 @@ impl App {
         self.show_detail();
         self.sync_trakt(false);
     }
+    /// Votar lo mismo otra vez lo quita.
+    pub fn set_vote(self: &Rc<Self>, id: &str, kind: &str, name: &str, like: bool) {
+        let profile = self.st.borrow().profile;
+        let vote = (self.store.vote(profile, id) != Some(like)).then(|| Vote { kind: kind.into(), name: name.into(), like });
+        let on = vote.is_some();
+        if let Err(e) = self.store.set_vote(profile, id, vote).and_then(|()| self.store.forget_cache(&format!("foryou:{profile}:"))) { self.say(e.to_string().into()); return }
+        if on { self.say(self.ui.global::<Str>().get_liked()) }
+    }
     pub fn detail_action(self: &Rc<Self>, id: &str) {
         match id {
             "watched" => self.mark(None),
             "download" => self.download_default(),
             "auto" => self.toggle_auto(),
+            "like" | "dislike" => {
+                let item = self.st.borrow().open.as_ref().map(|o| (o.meta.id.clone(), o.meta.kind.clone(), o.meta.name.clone()));
+                if let Some((id_, kind, name)) = item { self.set_vote(&id_, &kind, &name, id == "like"); self.show_extras() }
+            }
             "season" => {
                 let today = time::iso(time::now());
                 let all = self.st.borrow().open.as_ref().map(|o| o.shown.iter().copied().filter(|i| aired(o.meta.videos[*i].released.as_deref(), &today[..10])).collect()).unwrap_or_default();
@@ -119,19 +194,8 @@ impl App {
                 if let Some(v) = video && !open_page(&format!("https://www.youtube.com/watch?v={v}")) { self.say(self.ui.global::<Str>().get_play_error()) }
             }
             "similar" => {
-                let b = {
-                    let st = &mut *self.st.borrow_mut();
-                    let Some(o) = st.open.take() else { return };
-                    let cards = o.similar.iter().map(|s| Card { id: s.id.clone(), kind: s.kind.clone(), name: s.name.clone(), year: s.year.clone(), poster: s.poster.clone(), background: s.background.clone(), description: s.overview.clone(), local: true, ..Default::default() }).collect();
-                    let title = format!("{} · {}", self.ui.global::<Str>().get_similar(), o.meta.name);
-                    // Al volver tiene que aparecer esta ficha, no la última abierta desde los parecidos.
-                    let image = self.ui.global::<Details>().get_item().image;
-                    st.trail.push((o, image, std::mem::take(&mut st.browsing)));
-                    st.detail_epoch += 1;
-                    Browsing::fixed(title, cards)
-                };
-                self.start_browse(b);
-                self.show(Page::Browse);
+                let found = self.st.borrow().open.as_ref().map(|o| (format!("{} · {}", self.ui.global::<Str>().get_similar(), o.meta.name), o.similar.iter().map(|s| Card { local: true, ..crate::app::from_meta(&s.meta()) }).collect()));
+                if let Some((title, cards)) = found { self.leave_detail(title, cards) }
             }
             _ => {}
         }
@@ -143,6 +207,7 @@ impl App {
         let d = self.ui.global::<Details>();
         d.set_loading(false);
         d.set_item(Detail { image, ..Default::default() });
+        self.show_cast();
         self.start_browse(browsing);
     }
 }

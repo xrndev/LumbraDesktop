@@ -1,6 +1,6 @@
 export enum Page { home, search, library, addons, settings, details, sources, player, profiles, browse, downloads, more, calendar }
 
-export struct Poster { id: string, title: string, label: string, year: string, image: image, progress: float }
+export struct Poster { id: string, title: string, label: string, year: string, image: image, progress: float, rating: string }
 // `first`: primera carátula a la vista si la fila se ha desplazado con el ratón.
 export struct Rail { title: string, items: [Poster], first: int, more: bool }
 export struct Episode { id: string, number: int, title: string, overview: string, date: string, progress: float, watched: bool }
@@ -8,6 +8,8 @@ export struct Detail {
     title: string, year: string, rating: string, runtime: string, genres: string, cast: string,
     description: string, image: image, in-library: bool, series: bool, resume: string,
 }
+// Actor. `letter`: lo que se ve si no hay foto.
+export struct Face { name: string, role: string, letter: string, image: image }
 // Botón con identificador, para filas que decide Rust.
 export struct Action { id: string, name: string, active: bool }
 // state: 0 en espera, 1 lista, 2 descargando
@@ -15,12 +17,14 @@ export struct DownloadRow { title: string, detail: string, progress: float, stat
 export struct Bar { name: string, share: float, percent: string }
 export struct Tag { text: string, tone: int }
 export struct ListRow { id: int, name: string, count: int, has: bool }
-export struct Source { title: string, debrid: string, origin: string, tracker: string, resolution: string, tags: [Tag], size: string, seeders: string, cached: int }
+// Idioma de audio o de subtítulos. Con `text`, se lee en vez de la bandera, o a su lado.
+export struct Flag { image: image, text: string, name: string, mine: bool }
+export struct Source { audio: [Flag], subs: [Flag], title: string, debrid: string, origin: string, tracker: string, resolution: string, tags: [Tag], size: string, seeders: string, cached: int }
 export struct AddonRow { name: string, detail: string, enabled: bool, plugin: bool }
 // kind: 0 opción, 1 texto, 2 título de grupo, 3 acción
 export struct SettingRow { label: string, help: string, value: string, kind: int, secret: bool }
 export struct ProfileRow { name: string, color: int, active: bool, kids: bool, locked: bool }
-export struct Track { id: string, label: string, detail: string, selected: bool }
+export struct Track { audio: [Flag], subs: [Flag], id: string, label: string, detail: string, selected: bool }
 
 export global Ui {
     in-out property <Page> page: home;
@@ -212,6 +216,19 @@ export global Pair {
     callback close();
 }
 
+// Ver juntos a distancia.
+export global Room {
+    in-out property <bool> open;
+    in property <bool> inside;
+    in property <bool> busy;
+    in property <string> code;
+    in property <[string]> people;
+    callback create();
+    callback join(string);
+    callback leave();
+    callback share();
+}
+
 // Guía del primer arranque. Pasos: 0 idioma, 1 servicio debrid, 2 addons.
 export global Welcome {
     in-out property <bool> open;
@@ -249,6 +266,9 @@ export global Details {
     in property <[int]> seasons;
     in property <int> season;
     in property <[Episode]> episodes;
+    in property <[Face]> cast;
+    // Resto de cine y series de un actor.
+    callback person(int);
     in property <bool> loading;
     callback play();
     callback sources();
@@ -356,6 +376,34 @@ export global Config {
 export global Str {
     out property <string> trailer: @tr("Tráiler");
     out property <string> similar: @tr("Parecidos");
+    out property <string> nothing: @tr("No hay resultados");
+    out property <string> widget-empty: @tr("Lo que dejes a medias aparecerá aquí.");
+    out property <string> room: @tr("Ver juntos a distancia");
+    out property <string> room-help: @tr("Lo mismo y a la vez en varias casas. Cada uno usa sus propias fuentes.");
+    out property <string> room-in: @tr("Ya estás en la sala");
+    out property <string> room-missing: @tr("No hay ninguna sala con ese código");
+    out property <string> room-full: @tr("La sala está llena");
+    out property <string> room-closed: @tr("La sala se ha cerrado");
+    out property <string> room-paused: @tr("{} ha pausado", "{}");
+    out property <string> room-resumed: @tr("{} ha reanudado", "{}");
+    out property <string> room-moved: @tr("{} ha movido el vídeo", "{}");
+    out property <string> like: @tr("Me gusta");
+    out property <string> dislike: @tr("No me gusta");
+    out property <string> liked: @tr("Se tendrá en cuenta en «Para ti»");
+    out property <string> night: @tr("Modo noche");
+    out property <string> night-help: @tr("Sube las voces y baja las explosiones.");
+    out property <string> sub-font: @tr("Letra de los subtítulos");
+    out property <string> sub-border: @tr("Borde de los subtítulos");
+    out property <string> sub-place: @tr("Altura de los subtítulos");
+    out property <string> sub-up: @tr("Subir los subtítulos");
+    out property <string> sub-down: @tr("Bajar los subtítulos");
+    out property <string> font-normal: @tr("Normal");
+    out property <string> font-serif: @tr("Con remates");
+    out property <string> font-mono: @tr("Máquina de escribir");
+    out property <string> font-hand: @tr("Manuscrita");
+    out property <string> border-thin: @tr("Fino");
+    out property <string> border-thick: @tr("Grueso");
+    out property <string> border-none: @tr("Sin borde");
     out property <string> download-action: @tr("Descargar");
     out property <string> mark-watched: @tr("Marcar como vista");
     out property <string> is-watched: @tr("Vista");

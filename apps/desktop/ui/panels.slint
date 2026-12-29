@@ -224,8 +224,8 @@ export component CardPanel inherits Sheet {
     for a[i] in CardMenu.actions: Rectangle {
         x: 14px; y: 70px + i * 50px; width: root.in-w - 28px; height: 50px; border-radius: 12px; background: root.pick == i ? Theme.raised : at.has-hover ? #252129 : transparent;
         accessible-role: button; accessible-label: a.name; accessible-action-default => { CardMenu.pick(a.id); }
-        Icon { x: 16px; width: 18px; path: a.id == "open" ? Icons.play : a.id == "seen" ? Icons.check : a.active ? Icons.close : Icons.plus; tint: Theme.gold; }
-        Text { x: 50px; width: parent.width - 64px; text: a.name; color: Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
+        Icon { x: 16px; width: 18px; path: a.id == "open" ? Icons.play : a.id == "seen" ? Icons.check : a.id == "like" ? Icons.up : a.id == "dislike" ? Icons.down : a.active ? Icons.close : Icons.plus; tint: Theme.gold; }
+        Text { x: 50px; width: parent.width - 64px; text: a.name; color: a.active && (a.id == "like" || a.id == "dislike") ? Theme.gold : Theme.text; font-size: 16px; font-weight: 600; overflow: elide; }
         at := TouchArea { mouse-cursor: pointer; clicked => { CardMenu.pick(a.id); } }
     }
 }

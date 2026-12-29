@@ -36,6 +36,12 @@ pub trait Device: Send + Sync {
     fn playing(&self, now: Option<Now>);
     /// Avisos de episodios nuevos con la aplicación cerrada. `ask`: pedir permiso si falta.
     fn notices(&self, on: bool, ask: bool);
+    /// Voces más altas y golpes más bajos en el sonido del reproductor.
+    fn night(&self, on: bool);
+    /// Sesión de sonido con la que debe abrirse el reproductor para que el modo noche le llegue.
+    fn session(&self) -> i32;
+    /// Vuelve a pintar el widget con lo escrito en su carpeta.
+    fn widget(&self);
     /// Instala una versión nueva ya comprobada.
     fn install(&self, path: &str);
     /// Abre la cámara para leer el código de otro equipo. `help`: qué se le dice al usuario.
@@ -74,6 +80,17 @@ pub fn download() { with(|d| d.download()) }
 pub fn notices(on: bool, ask: bool) { with(|d| d.notices(on, ask)) }
 #[cfg(target_os = "android")]
 pub fn install(path: &str) { with(|d| d.install(path)) }
+pub fn night(on: bool) { with(|d| d.night(on)) }
+pub fn session() -> Option<i32> { DEVICE.get().map(|d| d.session()).filter(|s| *s > 0) }
+pub fn widget() { with(|d| d.widget()) }
+/// Lo pulsado en el widget, hasta que la aplicación pueda abrirlo.
+static WANTED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// Desde cualquier hilo, también antes de que empiece la aplicación.
+pub fn open(line: &str) {
+    if let Ok(mut w) = WANTED.lock() { *w = Some(line.into()) }
+    let _ = slint::invoke_from_event_loop(|| crate::app::with(|a| a.open_wanted()));
+}
+pub fn wanted() -> Option<String> { WANTED.lock().ok()?.take() }
 pub fn scan(help: &str) { with(|d| d.scan(help)) }
 pub fn share(text: &str) { with(|d| d.share(text)) }
 pub fn can_listen() -> bool { DEVICE.get().is_some_and(|d| d.can_listen()) }

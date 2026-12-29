@@ -10,7 +10,7 @@ use tower::ServiceExt;
 const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-fn server() -> App { Arc::new(Server { db: db::Db::open(":memory:").unwrap(), limits: Default::default(), mail: mail::Mail::Kept(Default::default()), hashing: tokio::sync::Semaphore::new(3) }) }
+fn server() -> App { Arc::new(Server { db: db::Db::open(":memory:").unwrap(), limits: Default::default(), rooms: Default::default(), mail: mail::Mail::Kept(Default::default()), hashing: tokio::sync::Semaphore::new(3) }) }
 async fn call(app: &App, method: &str, path: &str, token: &str, body: Value) -> (StatusCode, Value) {
     let q = Request::builder().method(method).uri(path).header("content-type", "application/json").header("authorization", format!("Bearer {token}")).body(Body::from(body.to_string())).unwrap();
     let r = router(app.clone()).oneshot(q).await.unwrap();
@@ -137,4 +137,27 @@ fn daily_copies() {
     assert_eq!(all.len(), 1);
     assert_eq!(rusqlite::Connection::open(&all[0]).unwrap().query_row("SELECT a FROM x", [], |r| r.get::<_, i64>(0)).unwrap(), 7);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn rooms_share_the_last_state() {
+    let app = server();
+    let room = |who: &str, more: Value| { let mut q = json!({ "room": A, "who": who.repeat(32), "name": who }); q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); q };
+    let ask = async |q: Value| call(&app, "POST", "/v1/room", "", q).await;
+    // Sin crearla no existe.
+    assert_eq!(ask(room("1", json!({}))).await, (StatusCode::BAD_REQUEST, json!({ "error": "sala" })));
+    assert_eq!(ask(room("1", json!({ "create": true }))).await.1["people"], json!(["1"]));
+    let two = ask(room("2", json!({}))).await.1;
+    assert_eq!(two["people"], json!(["1", "2"]));
+    // Quien espera se entera en cuanto otro cambia algo.
+    let start = std::time::Instant::now();
+    let (heard, sent) = tokio::join!(ask(room("2", json!({ "seen": two["stamp"] }))), async { tokio::time::sleep(std::time::Duration::from_millis(60)).await; ask(room("1", json!({ "body": "hola" }))).await });
+    assert_eq!((heard.1["body"].as_str(), heard.1["version"].as_u64(), sent.0), (Some("hola"), Some(1), StatusCode::OK));
+    assert!(start.elapsed().as_secs() < 5);
+    assert_eq!(ask(room("1", json!({ "body": "x".repeat(9000) }))).await.0, StatusCode::BAD_REQUEST);
+    ask(room("1", json!({ "leave": true }))).await;
+    assert_eq!(ask(room("2", json!({ "seen": 1 }))).await.1["people"], json!(["2"]));
+    // Sin nadie, desaparece.
+    ask(room("2", json!({ "leave": true }))).await;
+    assert_eq!(ask(room("2", json!({}))).await.0, StatusCode::BAD_REQUEST);
 }

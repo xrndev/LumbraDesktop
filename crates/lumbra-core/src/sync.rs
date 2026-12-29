@@ -54,14 +54,14 @@ pub fn from_hex(s: &str) -> Option<[u8; 32]> {
 }
 fn cipher(key: &[u8; 32]) -> Result<LessSafeKey> { Ok(LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).map_err(|_| Error::Unauthorized)?)) }
 /// El tipo y el nombre van atados al contenido: no se puede cambiar una clave por otra.
-fn seal(key: &[u8; 32], name: &str, text: &str) -> Result<String> {
+pub(crate) fn seal(key: &[u8; 32], name: &str, text: &str) -> Result<String> {
     let mut nonce = [0; 12];
     getrandom::fill(&mut nonce).map_err(|e| Error::Storage(e.to_string()))?;
     let mut b = text.as_bytes().to_vec();
     cipher(key)?.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(name.as_bytes()), &mut b).map_err(|_| Error::Unauthorized)?;
     Ok(hex(&nonce) + &hex(&b))
 }
-fn open(key: &[u8; 32], name: &str, sealed: &str) -> Option<String> {
+pub(crate) fn open(key: &[u8; 32], name: &str, sealed: &str) -> Option<String> {
     let mut b: Vec<u8> = (0..sealed.len()).step_by(2).map(|i| u8::from_str_radix(sealed.get(i..i + 2)?, 16).ok()).collect::<Option<_>>()?;
     let mut data = b.split_off(b.len().min(12));
     let plain = cipher(key).ok()?.open_in_place(Nonce::try_assume_unique_for_key(&b).ok()?, Aad::from(name.as_bytes()), &mut data).ok()?;
@@ -129,7 +129,7 @@ fn write(c: &Connection, kind: &str, key: &str, deleted: bool, v: &Value, first:
         "setting" => {
             let Some(p) = owner("profile", a)? else { return Ok(false) };
             // Solo lo que se envía: nadie cambia desde fuera otra cosa, como la carpeta de descargas.
-            if !(matches!(b, "settings" | "learned-spanish" | "marked-spanish") || b.starts_with("tracks:")) { return Ok(false) }
+            if !(matches!(b, "settings" | "learned-spanish" | "marked-spanish") || b.starts_with("tracks:") || b.starts_with("vote:")) { return Ok(false) }
             let mut v = v.clone();
             if b == "settings" {
                 let mine: Value = c.query_row("SELECT value FROM setting WHERE profile = ? AND key = ?", params![p, b], |r| r.get::<_, String>(0)).optional()?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
@@ -186,7 +186,7 @@ impl Store {
         let tx = db.transaction()?;
         tx.execute_batch("
             INSERT OR IGNORE INTO sync SELECT 'profile', uid, 1, 0, 1 FROM profile;
-            INSERT OR IGNORE INTO sync SELECT 'setting', p.uid || '/' || s.key, 1, 0, 1 FROM setting s JOIN profile p ON p.id = s.profile WHERE s.key IN ('settings', 'learned-spanish', 'marked-spanish') OR s.key LIKE 'tracks:%';
+            INSERT OR IGNORE INTO sync SELECT 'setting', p.uid || '/' || s.key, 1, 0, 1 FROM setting s JOIN profile p ON p.id = s.profile WHERE s.key IN ('settings', 'learned-spanish', 'marked-spanish') OR s.key LIKE 'tracks:%' OR s.key LIKE 'vote:%';
             INSERT OR IGNORE INTO sync SELECT 'addon', 'plugins', 1, 0, 1 FROM setting WHERE profile = 1 AND key = 'plugins';
             INSERT OR IGNORE INTO sync SELECT 'addon', url, 1, 0, 1 FROM addon;
             INSERT OR IGNORE INTO sync SELECT 'list', uid, 1, 0, 1 FROM list;
@@ -270,7 +270,7 @@ impl Client {
         if status == 401 { return Err(Error::Unauthorized) }
         Err(serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| text(&v, "error")).map_or(Error::Status(status.as_u16()), Error::Service))
     }
-    async fn ask(&self, path: &str, token: &str, body: Value) -> Result<Vec<u8>> { self.call(reqwest::Method::POST, path, token, body).await }
+    pub(crate) async fn ask(&self, path: &str, token: &str, body: Value) -> Result<Vec<u8>> { self.call(reqwest::Method::POST, path, token, body).await }
     async fn enter(&self, path: &str, body: Value) -> Result<String> { Ok(serde_json::from_slice::<Token>(&self.ask(path, "", body).await?)?.token) }
 
     /// Alta: el servidor manda un código a ese correo.

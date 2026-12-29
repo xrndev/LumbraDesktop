@@ -9,10 +9,14 @@ Etapa actual: escritorio Windows terminado; Android y Fire TV empezados.
 - `crates/lumbra-mpv`: envoltorio de libmpv.
 - `apps/desktop`: aplicación completa, también para Android. `ui/` son las pantallas (`touch.slint` y `touchplayer.slint` para móviles; el resto, escritorio y teles) y `src/` el estado.
 - `apps/desktop/src/discover.rs`: orden del inicio, recomendaciones, calendario, búsqueda por persona, «¿Qué vemos?», resumen del año y descargas automáticas. Una fila nueva del inicio se añade en `App::all_feeds`.
+- `apps/desktop/src/room.rs`, `lumbra-core/src/together.rs` y `apps/server/src/rooms.rs`: ver a la vez con otra persona. Solo aparece si hay servidor (`LUMBRA_CUENTAS`).
+- `apps/desktop/src/going.rs`: lo que enseña el widget de Android.
+- `apps/desktop/banderas`: una bandera por idioma, con el nombre de `Lang::label`.
 - `apps/server`: cuentas y sincronización (axum y SQLite); se despliega con su `Dockerfile` y `compose.yml`.
 - `apps/android`: arranque en Android y, en `java/`, lo poco que exige Java (ventana flotante, brillo, volumen, controles externos, lector de QR, dictado y los servicios de descargas y de avisos, cada uno en su proceso). Se llama desde `device.rs`.
 - `web/`: página de presentación, un solo HTML. Precios y enlaces están en `CONFIG`; los títulos y carteles son inventados.
-- `scripts/slint-gestos.patch`: arreglo de Slint que solo aplica `android.sh`, para que deslizar una fila no mueva la página. Rehacerlo al cambiar de versión de Slint.
+- `scripts/slint-gestos.patch`: arreglo de Slint que solo aplica `android.sh`, para que deslizar una fila no mueva la página. Rehacerlo al cambiar de versión de Slint. Ese guion también pasa las teclas de vídeo de los mandos como F13 a F19.
+- `scripts/android-femtovg.rs` y `.patch`: dibujan con FemtoVG en 32 bits, donde Skia no existe. `LUMBRA_DIBUJO=femtovg` lo prueba en el emulador.
 - `tools/addon-prueba`: addon local con fuentes inventadas y tele DLNA simulada (`tele.mjs`). `FALLA=2` y `CORTA=2` estropean esas fuentes.
 
 ## Comandos
@@ -24,7 +28,7 @@ Etapa actual: escritorio Windows terminado; Android y Fire TV empezados.
 
 ## Reglas
 - Nada de red ni disco lento en el hilo de la interfaz.
-- La aplicación es para cualquier idioma y país: nada se da por hecho en español. Castellano y latino no se mezclan ni se adivinan.
+- La aplicación es para cualquier idioma y país: nada se da por hecho en español. Castellano y latino no se mezclan ni se adivinan; un español sin aclarar solo lleva la bandera de España, una vez.
 - No leer ni cambiar `st` dentro de un `if let` que lo tenga prestado: cierra la app.
 - Biblioteca, historial y ajustes son de cada perfil; addons y claves debrid se comparten.
 - Un addon o plugin nunca abre ficheros locales: solo `begin` desde descargas o la línea de órdenes.

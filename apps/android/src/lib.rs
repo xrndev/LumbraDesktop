@@ -58,7 +58,8 @@ fn java<R: Default>(app: &AndroidApp, f: impl for<'a, 'b> FnOnce(Java<'a, 'b>) -
     }).unwrap_or_else(|e| { eprintln!("java: {e}"); R::default() })
 }
 
-struct Phone(AndroidApp);
+/// La actividad y la sesión de sonido del reproductor.
+struct Phone(AndroidApp, std::sync::OnceLock<i32>);
 impl Phone {
     /// Lo mismo, pero en el hilo principal de Java.
     fn later(&self, f: impl for<'a, 'b> FnOnce(Java<'a, 'b>) -> jni::errors::Result<()> + Send + 'static) {
@@ -119,6 +120,14 @@ impl Device for Phone {
     fn notices(&self, on: bool, ask: bool) {
         self.later(move |(env, class, activity)| env.call_static_method(class, jni_str!("avisos"), jni_sig!("(Landroid/app/Activity;ZZ)V"), &[activity.into(), on.into(), ask.into()]).map(drop));
     }
+    fn night(&self, on: bool) {
+        let session = self.session();
+        self.later(move |(env, class, _)| env.call_static_method(class, jni_str!("noche"), jni_sig!("(IZ)V"), &[session.into(), on.into()]).map(drop));
+    }
+    fn session(&self) -> i32 {
+        *self.1.get_or_init(|| java(&self.0, |(env, class, activity)| env.call_static_method(class, jni_str!("sesion"), jni_sig!("(Landroid/content/Context;)I"), &[activity.into()])?.i()))
+    }
+    fn widget(&self) { self.later(|(env, class, activity)| env.call_static_method(class, jni_str!("widget"), jni_sig!("(Landroid/app/Activity;)V"), &[activity.into()]).map(drop)); }
     fn install(&self, path: &str) { self.with_text("instala", path) }
     fn scan(&self, help: &str) { self.with_text("escanea", help) }
     fn share(&self, text: &str) { self.with_text("comparte", text) }
@@ -165,6 +174,12 @@ extern "system" fn Java_app_lumbra_Escaner_lee<'a>(mut env: EnvUnowned<'a>, _cla
 }
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_lumbra_Voz_oye<'a>(_env: EnvUnowned<'a>, _class: JClass<'a>, text: JString<'a>) { device::heard(&text.to_string()) }
+/// La obra pulsada en el widget. La aplicación puede no haber empezado todavía.
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_lumbra_Abre_obra<'a>(mut env: EnvUnowned<'a>, _class: JClass<'a>, line: JString<'a>) {
+    // Sin `with_env` el texto no se puede leer si esto es lo primero que se ejecuta.
+    env.with_env(|_| -> Outcome<()> { device::open(&line.to_string()); Ok(()) }).resolve::<jni::errors::LogErrorAndDefault>()
+}
 /// Título y detalle de cada episodio nuevo, seguidos.
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_lumbra_Avisos_novedades<'a>(mut env: EnvUnowned<'a>, _class: JClass<'a>, dir: JString<'a>) -> JObjectArray<'a, JString<'a>> {
@@ -191,7 +206,7 @@ fn android_main(app: AndroidApp) {
     if let Err(e) = give_java(&app) { eprintln!("sin decodificador del aparato: {e}") }
     let config = app.config();
     device::TOUCH.store(config.touchscreen() == Touchscreen::Finger && config.ui_mode_type() != UiModeType::Television, std::sync::atomic::Ordering::Relaxed);
-    let _ = device::DEVICE.set(Box::new(Phone(app.clone())));
+    let _ = device::DEVICE.set(Box::new(Phone(app.clone(), Default::default())));
     device::screen(Screen::Free);
     if let Err(e) = slint::android::init(app) { eprintln!("sin pantalla: {e}"); return }
     // Para pruebas: un vídeo dejado en la carpeta privada se abre al empezar.

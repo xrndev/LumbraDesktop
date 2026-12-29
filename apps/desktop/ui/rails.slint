@@ -1,5 +1,5 @@
 import { Theme, Motion, Icons } from "theme.slint";
-import { Icon } from "widgets.slint";
+import { Icon, Score } from "widgets.slint";
 import { Poster, Rail, Page, Catalog, Ui } from "backend.slint";
 
 component Card inherits Rectangle {
@@ -8,7 +8,7 @@ component Card inherits Rectangle {
     callback activated; callback menu;
     width: Theme.card-w; height: Theme.card-h;
     accessible-role: button;
-    accessible-label: poster.title + " " + poster.year;
+    accessible-label: poster.title + " " + poster.year + (poster.rating == "" ? "" : ", IMDb " + poster.rating);
     accessible-action-default => { root.activated(); }
     Rectangle {
         x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px;
@@ -21,6 +21,7 @@ component Card inherits Rectangle {
         // Solo se ve mientras no hay carátula.
         Text { width: parent.width - 28px; text: poster.title; color: Theme.muted; font-size: 15px; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; }
         Image { width: 100%; height: 100%; source: poster.image; image-fit: cover; }
+        if poster.rating != "": Score { x: parent.width - self.width - 8px; y: 8px; rating: poster.rating; }
         if poster.progress > 0: Rectangle {
             y: parent.height - 5px; height: 5px; background: #000000a0;
             Rectangle { x: 0; width: parent.width * poster.progress; background: Theme.accent; }

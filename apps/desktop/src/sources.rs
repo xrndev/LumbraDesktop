@@ -1,5 +1,6 @@
 //! Búsqueda, filtrado y elección de fuentes.
 use crate::app::{App, model};
+use crate::flags::flags;
 use crate::settings::{self, cycle};
 use crate::*;
 use lumbra_core::addon::{Found, Meta, Stream};
@@ -25,14 +26,31 @@ impl Wanted {
     }
 }
 
+/// Cómo era una fuente que fue bien en una serie.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Habit { group: Option<String>, origin: String, resolution: Resolution, source: Origin, size: Option<u64> }
+impl Habit {
+    pub fn of(f: &Found) -> Self { Self { group: f.stream.behavior_hints.binge_group.clone(), origin: f.origin.clone(), resolution: f.release.resolution, source: f.release.source, size: f.release.size } }
+    /// Cuánto se parece otra fuente. La calidad manda: es lo que ha aguantado la conexión.
+    fn likeness(&self, f: &Found) -> u32 {
+        let near = self.size.zip(f.release.size).is_some_and(|(a, b)| a > 0 && b * 2 >= a && b <= a * 2);
+        u32::from(f.release.resolution == self.resolution) * 4 + u32::from(near) * 2 + u32::from(f.release.source == self.source) + u32::from(f.origin == self.origin)
+    }
+}
 /// `next`: es el episodio siguiente de lo que se estaba viendo, de este grupo.
 #[derive(Clone)]
-pub struct Auto { next: bool, group: Option<String> }
+pub struct Auto { next: bool, group: Option<String>, habit: Option<Habit> }
 /// Fuente para empezar sin preguntar: lista para verse y con el idioma confirmado.
 fn choose(shown: &[Found], languages: &[Lang], auto: &Auto) -> Option<usize> {
     let ready = |f: &Found| f.cached != Some(false);
     let same = || shown.iter().position(|f| ready(f) && auto.group.is_some() && f.stream.behavior_hints.binge_group == auto.group);
-    same().or_else(|| shown.iter().position(|f| ready(f) && (languages.is_empty() || f.release.languages.audio.iter().any(|l| languages.contains(l)))))
+    let fits = |f: &Found| ready(f) && (languages.is_empty() || f.release.languages.audio.iter().any(|l| languages.contains(l)));
+    // De las que valen, la que más se parece a la que fue bien; a igual parecido, la primera.
+    let alike = || {
+        let h = auto.habit.as_ref()?;
+        shown.iter().enumerate().filter(|(_, f)| fits(f)).max_by_key(|(i, f)| (f.cached == Some(true), h.likeness(f), std::cmp::Reverse(*i))).map(|(i, _)| i)
+    };
+    same().or_else(alike).or_else(|| shown.iter().position(fits))
         // A mitad de una serie es mejor seguir que pararse a preguntar.
         .or_else(|| auto.next.then(|| shown.iter().position(ready))?)
 }
@@ -231,6 +249,8 @@ impl App {
         let index = wanted.index;
         let next = self.st.borrow().playing.is_some();
         let group = if batch { self.st.borrow().batch.as_ref().and_then(|b| b.group.clone()) } else { self.st.borrow().playing.as_ref().and_then(|p| p.group.clone()) };
+        let habit = index.and_then(|_| self.habit(&wanted.meta.id));
+        let group = group.or_else(|| habit.as_ref()?.group.clone());
         let (epoch, wanted, addons, plugins) = {
             let st = &mut *self.st.borrow_mut();
             let filter = st.settings.preferences();
@@ -239,7 +259,7 @@ impl App {
             let kind = if index.is_some() { "tv" } else { "movie" };
             let plugins: Vec<_> = st.plugins.iter().filter(|p| p.enabled).flat_map(|p| p.manifest.scrapers.iter()
                 .filter(|s| s.enabled && s.supported_types.iter().any(|t| t == kind || (kind == "tv" && t == "series"))).map(|s| (p.url.clone(), s.clone()))).collect();
-            let state = SourceState { epoch, wanted: wanted.clone(), filter, pending: addons.len() + plugins.len(), auto: auto.then_some(Auto { next: next && !batch, group }), ..Default::default() };
+            let state = SourceState { epoch, wanted: wanted.clone(), filter, pending: addons.len() + plugins.len(), auto: auto.then_some(Auto { next: next && !batch, group, habit }), ..Default::default() };
             match (what, &mut st.batch, &mut st.ahead) { (For::Season, Some(b), _) => b.state = state, (For::Ahead, _, Some(a)) => a.state = state, _ => st.sources = state }
             (epoch, wanted, addons, plugins)
         };
@@ -450,7 +470,7 @@ impl App {
             let g = self.ui.global::<Sources>();
             g.set_items(model(s.shown.iter().map(|f| row(f, &preferred, badge(f, &s.owner, &services, &self.ui.global::<Str>()))).collect()));
             let now = playing.as_ref();
-            self.ui.global::<Playback>().set_sources(model(s.shown.iter().filter(|_| now.is_some_and(|n| n.0 == s.wanted.video())).map(|f| option(f, badge(f, &s.owner, &services, &self.ui.global::<Str>()), now.and_then(|n| n.1.as_deref()) == Some(&*file_key(f)))).collect()));
+            self.ui.global::<Playback>().set_sources(model(s.shown.iter().filter(|_| now.is_some_and(|n| n.0 == s.wanted.video())).map(|f| option(f, &preferred, badge(f, &s.owner, &services, &self.ui.global::<Str>()), now.and_then(|n| n.1.as_deref()) == Some(&*file_key(f)))).collect()));
             g.set_hidden((total - s.shown.len()) as i32);
             g.set_need_debrid(need as i32);
             g.set_loading(s.pending > 0);
@@ -603,19 +623,26 @@ fn badge(f: &Found, owner: &HashMap<String, &'static str>, services: &[(Service,
 }
 
 fn size(b: u64) -> String { if b >= 1 << 30 { format!("{:.1} GB", b as f64 / (1u64 << 30) as f64) } else { format!("{} MB", b >> 20) } }
+/// Los que dice el nombre y los que trae la propia fuente aparte.
+fn subtitles(f: &Found) -> Vec<Lang> {
+    let mut v = f.release.languages.subtitles.clone();
+    v.extend(f.stream.subtitles.iter().filter_map(|s| lang::track(&s.lang, "")));
+    v.sort();
+    v.dedup();
+    v
+}
 /// Fuente en una línea, para la lista del reproductor.
-fn option(f: &Found, debrid: String, now: bool) -> Track {
+fn option(f: &Found, preferred: &[Lang], debrid: String, now: bool) -> Track {
     let r = &f.release;
     let mut head = vec![if r.resolution == Resolution::Unknown { "—".into() } else { App::resolution_name(r.resolution).to_string() }];
-    head.extend(r.languages.audio.iter().map(|l| l.label().to_string()));
     head.extend(r.size.map(size));
     let tail: Vec<&str> = [debrid.as_str(), &f.origin, file_name(f)].into_iter().filter(|s| !s.is_empty()).collect();
-    Track { id: identity(&f.stream).unwrap_or_default().into(), label: head.join(" · ").into(), detail: tail.join(" · ").into(), selected: now }
+    Track { id: identity(&f.stream).unwrap_or_default().into(), label: head.join(" · ").into(), detail: tail.join(" · ").into(), selected: now, audio: flags(&r.languages.audio, preferred), subs: flags(&subtitles(f), preferred) }
 }
 
 fn row(f: &Found, preferred: &[Lang], debrid: String) -> Source {
     let r = &f.release;
-    let mut tags: Vec<Tag> = r.languages.audio.iter().map(|l| Tag { text: l.label().into(), tone: if preferred.contains(l) { 1 } else { 2 } }).collect();
+    let mut tags: Vec<Tag> = vec![];
     let mut add = |t: &str, tone| tags.push(Tag { text: t.into(), tone });
     for h in &r.hdr { add(match h { Hdr::Hlg => "HLG", Hdr::Hdr10 => "HDR10", Hdr::Hdr10Plus => "HDR10+", Hdr::DolbyVision => "Dolby Vision" }, 3) }
     match r.source { Origin::Remux => add("REMUX", 3), Origin::BluRay => add("BluRay", 0), Origin::WebDl => add("WEB-DL", 0), Origin::WebRip => add("WEBRip", 0), Origin::Hdtv => add("HDTV", 0), Origin::Dvd => add("DVD", 0), Origin::Cam => add("CAM", 0), Origin::Unknown => {} }
@@ -625,6 +652,7 @@ fn row(f: &Found, preferred: &[Lang], debrid: String) -> Source {
         add(&r.channels.as_ref().map_or(name.to_string(), |c| format!("{name} {c}")), 0);
     }
     Source {
+        audio: flags(&r.languages.audio, preferred), subs: flags(&subtitles(f), preferred),
         title: file_name(f).into(), debrid: debrid.into(), origin: f.origin.as_str().into(), tracker: f.tracker.clone().unwrap_or_default().into(),
         resolution: if r.resolution == Resolution::Unknown { "—".into() } else { App::resolution_name(r.resolution).into() },
         tags: model(tags), size: r.size.map(size).unwrap_or_default().into(), seeders: r.seeders.map(|s| format!("▲ {s}")).unwrap_or_default().into(),
@@ -651,12 +679,16 @@ mod tests {
     fn automatic_choice() {
         let f = |name: &str, label: &str, group: &str| Found::new("A", serde_json::from_value(serde_json::json!({ "name": label, "title": name, "url": "https://x/y", "behaviorHints": { "bingeGroup": group } })).unwrap(), "");
         let all = [f("A 1080p Latino", "[TB+]", "a"), f("B 1080p Castellano", "[TB download]", "b"), f("C 1080p Spanish", "[TB+]", "c"), f("D 720p Castellano", "[TB+]", "d")];
-        let auto = |next, g: Option<&str>| Auto { next, group: g.map(Into::into) };
+        let auto = |next, g: Option<&str>| Auto { next, group: g.map(Into::into), habit: None };
         // Ni la que hay que descargar, ni la dudosa, ni la de la otra variante.
         assert_eq!(choose(&all, &[Lang::Castellano], &auto(false, None)), Some(3));
         assert_eq!(choose(&all[..3], &[Lang::Castellano], &auto(false, None)), None);
         assert_eq!(choose(&all[..3], &[Lang::Castellano], &auto(true, Some("c"))), Some(2));
         assert_eq!(choose(&all[..2], &[Lang::Castellano], &auto(true, Some("b"))), Some(0));
         assert_eq!(choose(&all, &[], &auto(false, None)), Some(0));
+        // Se busca una como la que fue bien, pero nunca en otro idioma.
+        let more = [f("E 2160p Castellano 20 GB", "[TB+]", "e"), f("F 1080p Castellano 3 GB", "[TB+]", "f"), f("G 1080p Castellano 2 GB", "[TB+]", "g"), f("H 1080p Latino 2 GB", "[TB+]", "h")];
+        let like = |n: usize| Auto { next: false, group: None, habit: Some(Habit::of(&more[n])) };
+        assert_eq!((choose(&more, &[Lang::Castellano], &like(2)), choose(&more, &[Lang::Castellano], &like(3)), choose(&more, &[Lang::Castellano], &like(0))), (Some(1), Some(1), Some(0)));
     }
 }

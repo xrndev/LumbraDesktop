@@ -2,7 +2,7 @@ import { Theme, Icons } from "theme.slint";
 import { Icon, RoundButton, Button, Spinner } from "widgets.slint";
 import { TouchChip } from "touch.slint";
 import { TrackList } from "player.slint";
-import { Ui, Playback, Cast, Sources } from "backend.slint";
+import { Ui, Playback, Cast, Room, Sources } from "backend.slint";
 
 component Tool inherits Rectangle {
     in property <string> icon; in property <string> text;
@@ -27,7 +27,7 @@ export component TouchPlayer inherits Rectangle {
     property <length> edge: 20px;
     // Dónde quedaría al soltar la barra.
     property <float> at: seek.pressed ? clamp(seek.mouse-x / seek.width, 0, 1) : Playback.duration > 0 ? clamp(Playback.position / Playback.duration, 0, 1) : 0;
-    property <bool> covered: Cast.open;
+    property <bool> covered: Cast.open || Room.open;
     changed covered => { if (!self.covered) { scope.focus(); } }
     init => { scope.focus(); Ui.user-active(); }
     pure function two(n: int) -> string { return n < 10 ? "0" + n : n; }
@@ -168,6 +168,7 @@ export component TouchPlayer inherits Rectangle {
         if root.side == 3 && Playback.sources.length == 0: Text { y: parent.height / 2; text: Sources.loading ? @tr("Buscando fuentes…") : @tr("No hay fuentes"); color: Theme.muted; font-size: 15px; }
         TrackList {
             x: 8px; y: (root.wide ? root.top : 0px) + 66px; width: parent.width - root.right - 16px; height: parent.height - self.y - root.bottom - 8px; pick: -1;
+            both: root.side == 3;
             tracks: root.side == 0 ? Playback.audio : root.side == 1 ? Playback.subtitles : root.side == 2 ? Playback.tweaks : Playback.sources;
             picked(id) => { if (root.side == 0) { Playback.pick-audio(id); } else if (root.side == 1) { Playback.pick-subtitle(id); } else if (root.side == 2) { Playback.tweak(id); } else { root.panel = false; Playback.pick-source(id); } }
         }

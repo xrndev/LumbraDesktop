@@ -18,6 +18,7 @@ pub mod sync;
 pub mod taste;
 pub mod time;
 pub mod tmdb;
+pub mod together;
 pub mod trakt;
 pub mod transfer;
 pub mod update;

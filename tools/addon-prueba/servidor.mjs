@@ -10,7 +10,7 @@ const manifest = { id: 'local.prueba', version: '1.0.0', name: 'Prueba local', d
 const names = [
   'Obra.2160p.WEB-DL.DV.HDR10.HEVC.DDP5.1.Atmos.Latino-A|18.4', 'Obra.1080p.BluRay.x264.DTS.Castellano-B|9.1', 'Obra.2160p.REMUX.HDR10.HEVC.TrueHD.7.1.CASTELLANO.LATINO.ENG-C|61.7',
   'Obra.1080p.WEB-DL.H264.AAC2.0.Spanish-D|3.2', 'Obra.720p.HDTV.x264.ENG-E|1.1', 'Obra.1080p.WEBRip.x265.es-419-F|2.4', 'Obra.HDCAM.LATINO-G|1.0', 'Obra.1080p.WEB-DL.AV1-H|2.9',
-  'Obra.720p.WEB-DL.H264.Castellano-I|1.6',
+  'Obra.720p.WEB-DL.H264.Castellano.Subs.English.French.German-I|1.6',
 ];
 const streams = names.map((n, i) => {
   const [name, gb] = n.split('|');

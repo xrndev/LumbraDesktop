@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Default)]
-pub struct Card { pub id: String, pub kind: String, pub name: String, pub year: String, pub poster: Option<String>, pub background: Option<String>, pub description: String, pub progress: f32, pub video: Option<String>,
+pub struct Card { pub id: String, pub kind: String, pub name: String, pub year: String, pub poster: Option<String>, pub background: Option<String>, pub description: String, pub rating: String, pub progress: f32, pub video: Option<String>,
     /// El título y la sinopsis ya están en el idioma del usuario.
     pub local: bool,
     /// Lista del usuario a la que pertenece la tarjeta.
@@ -24,7 +24,7 @@ thread_local!(static NEXT: Cell<u64> = const { Cell::new(1) });
 impl Row {
     pub fn new(title: &str, cards: Vec<Card>) -> Self {
         let model = Rc::new(VecModel::from_iter(cards.iter().map(|c| Poster {
-            id: c.id.as_str().into(), title: c.name.as_str().into(), label: c.label.as_deref().unwrap_or(&c.name).into(), year: c.year.as_str().into(), image: Image::default(), progress: c.progress,
+            id: c.id.as_str().into(), title: c.name.as_str().into(), label: c.label.as_deref().unwrap_or(&c.name).into(), year: c.year.as_str().into(), image: Image::default(), progress: c.progress, rating: c.rating.as_str().into(),
         })));
         Self { token: NEXT.replace(NEXT.get() + 1), title: title.into(), cards, model, loaded: HashSet::new(), more: false, first: 0 }
     }

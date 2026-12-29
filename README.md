@@ -5,6 +5,8 @@ Reproductor de películas y series rápido, oscuro y nativo. Está escrito en Ru
 - Catálogos, fichas, búsqueda, biblioteca, listas propias e historial, separados por perfil
 - Inicio a tu gusto: ordena las filas, quita las que sobren y encuentra recomendaciones según lo que ves
 - Calendario con los próximos episodios de tus series
+- Nota de IMDb en las carátulas, y reparto con fotos en cada ficha: pulsa a alguien para ver en qué más sale
+- «Me gusta» y «No me gusta» para afinar las recomendaciones
 - Busca por título, actor, director o género; en Android, también con la voz
 - «¿Qué vemos?»: dos personas votan los mismos títulos y Lumbra enseña en cuáles coinciden
 - Resumen del año de cada perfil: horas, géneros y lo que más has visto
@@ -15,7 +17,12 @@ Reproductor de películas y series rápido, oscuro y nativo. Está escrito en Ru
 - Descargas para ver sin conexión. Puede tener siempre listos los siguientes episodios de una serie y borrar los vistos
 - Envía el vídeo a la tele por DLNA o Chromecast
 - Ventana flotante, velocidad de reproducción, tráileres y títulos parecidos
-- Recuerda el audio y los subtítulos de cada serie
+- Recuerda de cada serie el audio, los subtítulos, su aspecto y retraso, y la clase de fuente que te funcionó
+- Banderas con los idiomas de audio y subtítulos de cada fuente
+- Modo noche: sube las voces y baja las explosiones
+- Widget «Seguir viendo» en Android
+- Teles con Android TV y Fire TV, también las de 32 bits, con el mando
+- Ver a la vez con otra persona, cada una en su casa (necesita un servidor de cuentas propio)
 - Guía de inicio, y copia de un dispositivo a otro con un código QR por tu red
 - Informe de errores sin claves ni direcciones
 - Perfiles con PIN y modo infantil, copia de seguridad y sincronización con Trakt
@@ -25,7 +32,7 @@ Reproductor de películas y series rápido, oscuro y nativo. Está escrito en Ru
 - Filtros por idioma, resolución, tamaño y caché
 - Vídeo con libmpv y decodificación por hardware
 - Letra más grande, más contraste y lector de pantalla en Windows
-- En español de España, español de Latinoamérica, inglés, portugués, francés, italiano y alemán
+- En español de España y de Latinoamérica, inglés, portugués, francés, italiano, alemán, polaco, neerlandés, turco, ruso, árabe, hindi y japonés
 
 Lumbra no incluye ni aloja contenido. Trae de serie Cinemeta, OpenSubtitles y Public Domain Movies.
 
@@ -41,11 +48,11 @@ El instalador queda en `target/instalador`.
 
 Las consultas a los addons, servicios y catálogos que uses. Para saltar introducciones, el identificador del episodio se envía a TheIntroDB e IntroDB si el archivo no trae capítulos; se desactiva en Ajustes.
 
-Las recomendaciones y el resumen del año se calculan en tu aparato. Para hacerlos, Lumbra pide a JustWatch las fichas de títulos que has visto, sin decir quién eres. Al buscar, lo que escribes se consulta también en Wikidata para encontrar actores y directores.
+Las recomendaciones y el resumen del año se calculan en tu aparato. Para hacerlos, Lumbra pide a JustWatch las fichas de títulos que has visto, sin decir quién eres. Las fotos del reparto vienen de TVmaze o Wikidata. Al buscar, lo que escribes se consulta también en Wikidata para encontrar actores y directores.
 
 Al enviar un vídeo a la tele, Lumbra lo sirve en tu red local en una dirección aleatoria y solo mientras se ve. Windows puede pedir permiso la primera vez.
 
-La cuenta es opcional. Si la usas, el servidor guarda tu correo, perfiles, biblioteca, historial y ajustes. Los addons y las claves se cifran en tu aparato y el servidor no puede leerlos. La contraseña no se envía.
+La cuenta es opcional. Si la usas, el servidor guarda tu correo, perfiles, biblioteca, historial y ajustes. Los addons y las claves se cifran en tu aparato y el servidor no puede leerlos. La contraseña no se envía. Al ver algo a la vez con otra persona, el servidor solo pasa entre los aparatos un estado cifrado, y lo olvida al acabar.
 
 Con los avisos de episodios nuevos activados, Lumbra consulta Cinemeta cada seis horas aunque esté cerrada.
 

@@ -9,6 +9,7 @@ mod discover;
 mod extra;
 mod files;
 mod fit;
+mod flags;
 mod gl;
 #[doc(hidden)]
 mod cloud;
@@ -18,9 +19,11 @@ mod guion;
 mod guide;
 mod images;
 pub mod notices;
+mod going;
 mod offline;
 mod pairing;
 mod playback;
+mod room;
 mod settings;
 mod shelf;
 mod sources;
@@ -105,6 +108,7 @@ pub fn run(target: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "guion")]
     let _guion = guion::start(&app);
     if let Some(target) = target { app.open_external(&target) }
+    app.open_wanted();
     ui.run()?;
     app.close_player();
     app.finish_update();
@@ -123,7 +127,7 @@ pub fn download_queue(dir: &std::path::Path, wifi: impl Fn() -> bool, tell: impl
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| Error::Storage(e.to_string()))?;
         let allowed = || wifi() || !store.setting(1, offline::WIFI).ok().flatten().unwrap_or(false);
         rt.block_on(download::work(&store, &client, allowed, |r| match r {
-            Report::Working { title, done, total, speed } => tell(title, &format!("{} / {} · {:.1} MB/s", offline::size(done), if total > 0 { offline::size(total) } else { "?".into() }, speed as f64 / 1e6), if total > 0 { (done * 100 / total).min(99) as i32 } else { -1 }),
+            Report::Working { title, done, total, speed } => tell(title, &format!("{} / {} · {:.1} MB/s", offline::size(done), if total > 0 { offline::size(total) } else { "?".into() }, speed as f64 / 1e6), (done * 100).checked_div(total).map_or(-1, |p| p.min(99) as i32)),
             Report::Waiting { title } => tell(title, "Wi-Fi…", -1),
             Report::Done { title, size } => tell(title, &offline::size(size), 100),
             Report::Failed { title } => tell(title, "", -2),

@@ -1,7 +1,8 @@
 //! Reproducción: pistas, subtítulos, progreso y siguiente episodio.
 use crate::app::{App, model};
+use crate::flags::mark;
 use crate::settings::{self, Skip};
-use crate::sources::{Wanted, file_key};
+use crate::sources::{Habit, Wanted, file_key};
 use crate::*;
 use lumbra_core::addon::{Found, Meta, Subtitle};
 use lumbra_core::lang::{self, Lang};
@@ -22,6 +23,8 @@ pub struct Playing {
     position: f64, duration: f64, saved: Instant,
     /// Subtítulos externos que aún no se han cargado en mpv.
     external: Vec<(Lang, Subtitle)>,
+    /// Los ya cargados en el reproductor, que se pierden al reabrir el vídeo.
+    loaded: Vec<(Lang, Subtitle)>,
     /// Ya se eligieron audio y subtítulos.
     chosen: bool, audio_ok: bool,
     /// Para volver a abrirlo al analizar la voz.
@@ -46,6 +49,8 @@ pub struct Playing {
     again: bool,
     /// Ya se ha buscado el episodio siguiente.
     ahead: bool,
+    /// Cómo es la fuente, para buscar otra igual si va bien. Se vacía al apuntarla.
+    habit: Option<Habit>,
 }
 /// Segundos cargando sin avanzar antes de dar la fuente por perdida.
 const STUCK: u64 = 35;
@@ -65,10 +70,17 @@ struct Choice {
     #[serde(default)] audio: Option<Lang>,
     /// Nada si no se ha tocado; vacío si se han quitado.
     #[serde(default)] subtitles: Option<Vec<Lang>>,
+    /// Desfase de los subtítulos y versión para la que vale: en otra no coincidiría.
+    #[serde(default)] delay: Option<(String, f64)>,
+    #[serde(default)] look: Option<settings::Look>,
+    /// La clase de fuente que ha ido bien.
+    #[serde(default)] habit: Option<Habit>,
 }
 impl Playing {
     pub fn source_key(&self) -> Option<String> { self.source.as_ref().map(|s| s.0.clone()) }
     pub fn position(&self) -> f64 { if self.position > 0.0 { self.position } else { self.from } }
+    /// Hacia dónde va si acaba de saltar, también si es hacia atrás.
+    pub fn aim(&self) -> f64 { self.goal.filter(|g| g.0.elapsed().as_secs() < 2).map_or(self.position(), |g| g.1) }
     fn reached(&self) -> f64 { self.goal.filter(|g| g.0.elapsed().as_secs() < 4).map_or(self.position, |g| g.1.max(self.position)) }
     /// Dirección, cabeceras, título, nombre del archivo y segundo.
     pub fn for_tv(&self) -> (String, Vec<(String, String)>, String, String, f64) {
@@ -78,6 +90,11 @@ impl Playing {
 }
 
 impl App {
+    /// La clase de fuente con la que le ha ido bien a este perfil en esa serie.
+    pub fn habit(&self, meta: &str) -> Option<Habit> { self.store.setting::<Choice>(self.st.borrow().profile, &format!("tracks:{meta}")).ok().flatten()?.habit }
+    /// Versión de lo que se ve: los episodios de un mismo grupo llevan el mismo desfase.
+    fn version(&self) -> Option<String> { let st = self.st.borrow(); let p = st.playing.as_ref()?; Some(p.group.clone().or_else(|| p.source_key()).unwrap_or_else(|| p.wanted.video().into())) }
+    fn look(&self) -> settings::Look { self.choice().look.unwrap_or_else(|| self.st.borrow().settings.look()) }
     fn choice(&self) -> Choice {
         let st = self.st.borrow();
         st.playing.as_ref().filter(|p| !p.wanted.meta.id.is_empty()).and_then(|p| self.store.setting(st.profile, &format!("tracks:{}", p.wanted.meta.id)).ok().flatten()).unwrap_or_default()
@@ -127,7 +144,7 @@ impl App {
         if self.page() != Page::Player || self.casting() || self.waiting.borrow().is_some() { return }
         let Some(url) = self.watching() else { return };
         self.save_position();
-        let at = { let mut st = self.st.borrow_mut(); let Some(p) = &mut st.playing else { return }; p.chosen = false; p.position };
+        let at = { let mut st = self.st.borrow_mut(); let Some(p) = &mut st.playing else { return }; p.chosen = false; let back = std::mem::take(&mut p.loaded); p.external.splice(0..0, back); p.position };
         let _ = self.player.set("pause", "yes");
         let _ = self.player.stop();
         let _ = self.player.set("start", &format!("{at:.0}"));
@@ -241,14 +258,17 @@ impl App {
         let _ = p.set("aid", "auto");
         let _ = p.set("sid", "no");
         let _ = p.set("pause", "no");
-        let _ = p.set("sub-delay", "0");
         let (kind, id, video) = (wanted.meta.kind.clone(), wanted.meta.id.clone(), wanted.video().to_string());
         let own: Vec<Subtitle> = found.iter().flat_map(|f| f.stream.subtitles.clone()).collect();
         self.st.borrow_mut().playing = Some(Playing {
             source: found.as_ref().map(|f| (file_key(f), f.release.languages.audio.clone())), spanish: None,
-            wanted, group: found.and_then(|f| f.stream.behavior_hints.binge_group), position: 0.0, duration: 0.0, saved: Instant::now(), external: vec![], chosen: false, audio_ok: false,
+            wanted, habit: found.as_ref().map(Habit::of), group: found.and_then(|f| f.stream.behavior_hints.binge_group), position: 0.0, duration: 0.0, saved: Instant::now(), external: vec![], loaded: vec![], chosen: false, audio_ok: false,
             url: url.into(), headers, segments: vec![], next_at: None, stay: false, finished: false, jumped: vec![], listening: false, told: None, from: resume.map_or(0.0, |s| s - 2.0), goal: None, again: false, ahead: false,
         });
+        let delay = self.choice().delay.filter(|d| self.version().as_ref() == Some(&d.0)).map_or(0.0, |d| d.1);
+        let _ = self.player.set("sub-delay", &delay.to_string());
+        self.apply_look(&self.look());
+        self.room_begins();
         self.add_subtitles(own);
         *self.waiting.borrow_mut() = Some(url.into());
         { let st = &mut *self.st.borrow_mut(); for s in [&mut st.home, &mut st.search, &mut st.library, &mut st.browse] { s.release() } }
@@ -306,7 +326,7 @@ impl App {
                 g.set_duration_text(clock(d).into());
                 if let Some(p) = &mut self.st.borrow_mut().playing { p.duration = d }
             }
-            Event::Paused(p) => { g.set_paused(p); crate::device::set(!p && self.page() == Page::Player); self.float_window(false); self.tell(true); if p { self.save_position() } }
+            Event::Paused(p) => { g.set_paused(p); self.room_paused(p); crate::device::set(!p && self.page() == Page::Player); self.float_window(false); self.tell(true); if p { self.save_position() } }
             Event::Buffering(b) => self.buffering(b),
             Event::EndFile { finished, error } => {
                 if self.page() != Page::Player || !(finished || error.is_some()) { return }
@@ -383,7 +403,7 @@ impl App {
     fn tick(self: &Rc<Self>, t: f64) {
         let g = self.ui.global::<Playback>();
         let s = self.ui.global::<Str>();
-        let (mut jump, mut go, mut voice, mut ahead) = (None, false, false, false);
+        let (mut jump, mut go, mut voice, mut ahead, mut habit) = (None, false, false, false, None);
         {
             let st = &mut *self.st.borrow_mut();
             let (skip, auto) = (st.settings.skip, st.settings.auto_next);
@@ -409,9 +429,13 @@ impl App {
             if go { p.finished = true }
             // Con tiempo para que contesten los addons, pero sin pedirlo si solo se está echando un vistazo.
             if !p.ahead && !p.stay && p.duration > 60.0 && p.wanted.next().is_some() && (p.duration - t < 240.0 || t > p.duration * 0.85) { p.ahead = true; ahead = true }
+            // Dos minutos seguidos sin fallar: la siguiente vez se busca una igual.
+            if t - p.from > 120.0 && p.wanted.index.is_some() { habit = p.habit.take() }
             if t > 20.0 && !p.listening && p.spanish.is_none() && p.source.is_some() { p.listening = true; voice = true }
         }
-        if let Some((end, text)) = jump { let _ = self.player.seek_to(end); self.say(text) }
+        self.room_tick(t);
+        if let Some((end, text)) = jump { let _ = self.player.seek_to(end); self.room_moved(Some(end)); self.say(text) }
+        if habit.is_some() { self.remember(|c| c.habit = habit) }
         if ahead && !go { self.prepare_next() }
         if go { self.play_next() } else if voice { self.listen(false) }
     }
@@ -419,32 +443,40 @@ impl App {
         if let Some(p) = &mut self.st.borrow_mut().playing { p.stay = true }
         self.ui.global::<Playback>().set_next_in(-1);
     }
-    pub fn skip_segment(&self) {
+    pub fn skip_segment(self: &Rc<Self>) {
         let end = {
             let st = self.st.borrow();
             let Some(p) = &st.playing else { return };
             skip::sane(p.segments.clone(), p.duration).into_iter().find(|s| s.kind != Kind::Credits && p.position >= s.start && p.position < s.end).map(|s| s.end)
         };
-        if let Some(e) = end { let _ = self.player.seek_to(e); }
+        if let Some(e) = end { let _ = self.player.seek_to(e); self.room_moved(Some(e)) }
     }
 
     // ---- Subtítulos al gusto ----
     fn show_tweaks(&self) {
         let t = self.ui.global::<Str>();
         let delay = self.player.get("sub-delay").and_then(|d| d.parse::<f64>().ok()).unwrap_or(0.0);
-        let (scale, color) = { let st = self.st.borrow(); (st.settings.subtitle_scale, self.color_name(&st.settings.subtitle_color)) };
+        let look = self.look();
+        let night = self.st.borrow().settings.night;
+        let (scale, place): (SharedString, SharedString) = (format!("{} %", look.scale).into(), format!("{} %", 100 - look.place).into());
         let speed: SharedString = format!("{:.2}×", self.player.get("speed").and_then(|d| d.parse::<f64>().ok()).unwrap_or(1.0)).into();
         let delay: SharedString = format!("{delay:+.2} s").into();
-        let row = |id: &str, label: SharedString, detail: SharedString| Track { id: id.into(), label, detail, selected: false };
-        self.ui.global::<Playback>().set_tweaks(model(vec![
+        let row = |id: &str, label: SharedString, detail: SharedString| Track { id: id.into(), label, detail, selected: false, ..Default::default() };
+        let room = cloud::server().is_some().then(|| Track { id: "room".into(), label: t.get_room(), detail: Default::default(), selected: self.in_room(), ..Default::default() });
+        self.ui.global::<Playback>().set_tweaks(model(room.into_iter().chain([
             row("faster", t.get_faster(), speed.clone()), row("slower", t.get_slower(), speed),
+            Track { id: "night".into(), label: t.get_night(), detail: t.get_night_help(), selected: night, ..Default::default() },
             row("later", t.get_sub_later(), delay.clone()), row("sooner", t.get_sub_sooner(), delay),
-            row("bigger", t.get_sub_bigger(), format!("{scale} %").into()), row("smaller", t.get_sub_smaller(), format!("{scale} %").into()), row("color", t.get_set_sub_color(), color),
+            row("bigger", t.get_sub_bigger(), scale.clone()), row("smaller", t.get_sub_smaller(), scale), row("up", t.get_sub_up(), place.clone()), row("down", t.get_sub_down(), place),
+            row("font", t.get_sub_font(), self.font_name(&look.font)), row("border", t.get_sub_border(), self.border_name(&look.border)), row("color", t.get_set_sub_color(), self.color_name(&look.color)),
             row("fit", t.get_fit(), self.ui.global::<Playback>().get_fit()),
-        ]));
+        ]).collect()));
     }
     pub fn tweak(&self, id: &str) {
         match id {
+            "room" => self.open_room(),
+            // Todos tienen que ir a la misma velocidad.
+            "faster" | "slower" if self.in_room() => {}
             "faster" | "slower" => {
                 let now = self.player.get("speed").and_then(|d| d.parse::<f64>().ok()).unwrap_or(1.0);
                 let to = (now + if id == "faster" { 0.25 } else { -0.25 }).clamp(0.5, 3.0);
@@ -454,18 +486,28 @@ impl App {
             "fit" => self.set_fit(None),
             "fit-fill" => self.set_fit(Some(crate::fit::Fit::Fill)),
             "fit-auto" => self.set_fit(Some(crate::fit::Fit::Auto)),
-            "later" | "sooner" => { let _ = self.player.command(&["add", "sub-delay", if id == "later" { "0.25" } else { "-0.25" }]); }
+            "later" | "sooner" => {
+                let _ = self.player.command(&["add", "sub-delay", if id == "later" { "0.1" } else { "-0.1" }]);
+                let delay = self.player.get("sub-delay").and_then(|d| d.parse::<f64>().ok()).unwrap_or(0.0);
+                if let Some(v) = self.version() { self.remember(|c| c.delay = (delay.abs() > 0.01).then_some((v, delay))) }
+            }
+            "night" => { { let s = &mut self.st.borrow_mut().settings; s.night = !s.night } self.apply_night(); self.save_settings() }
             _ => {
-                {
-                    let s = &mut self.st.borrow_mut().settings;
-                    match id {
-                        "bigger" => s.subtitle_scale = (s.subtitle_scale + 10).min(250),
-                        "smaller" => s.subtitle_scale = s.subtitle_scale.saturating_sub(10).max(40),
-                        _ => s.subtitle_color = settings::cycle(&settings::COLORS.map(String::from), &s.subtitle_color, 1),
-                    }
-                    let _ = self.player.set("sub-scale", &format!("{:.2}", s.subtitle_scale as f32 / 100.0));
-                    let _ = self.player.set("sub-color", &s.subtitle_color);
+                let mut l = self.look();
+                let codes = |all: &[(&str, &str); 4]| all.map(|f| f.0.to_string());
+                match id {
+                    "bigger" => l.scale = (l.scale + 10).min(250),
+                    "smaller" => l.scale = l.scale.saturating_sub(10).max(40),
+                    "up" => l.place = l.place.saturating_sub(5).max(50),
+                    "down" => l.place = (l.place + 5).min(100),
+                    "font" => l.font = settings::cycle(&codes(&settings::FONTS), &l.font, 1),
+                    "border" => l.border = settings::cycle(&codes(&settings::BORDERS), &l.border, 1),
+                    _ => l.color = settings::cycle(&settings::COLORS.map(String::from), &l.color, 1),
                 }
+                self.apply_look(&l);
+                // La serie recuerda su aspecto, y lo que se empiece después parte del último elegido.
+                self.st.borrow_mut().settings.set_look(&l);
+                self.remember(|c| c.look = Some(l));
                 self.save_settings();
             }
         }
@@ -575,6 +617,7 @@ impl App {
         self.keep_ready();
         self.save_settings();
         self.sync_trakt(false);
+        self.write_widget();
     }
     pub fn set_volume(&self, v: f32) {
         let _ = self.player.set("volume", &v.to_string());
@@ -600,25 +643,25 @@ impl App {
             None if !t.code.is_empty() && t.code != "und" => t.code.to_uppercase().into(),
             None => format!("{word} {}", t.id).into(),
         };
-        let line = |t: &MpvTrack| Track { id: t.id.as_str().into(), label: name(t), detail: [t.title.as_str(), t.codec.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ").into(), selected: t.selected };
+        let line = |t: &MpvTrack| Track { id: t.id.as_str().into(), label: name(t), detail: [t.title.as_str(), t.codec.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ").into(), selected: t.selected, audio: mark(t.lang), ..Default::default() };
         let mut audio: Vec<Track> = tracks.iter().filter(|t| t.kind == "audio").map(line).collect();
         // Si el archivo no lo dice, el usuario puede aclararlo o corregir lo deducido.
         let vague = tracks.iter().any(|t| t.kind == "audio" && lang::track(&t.code, &t.title) == Some(Lang::EspanolSinConfirmar));
         if vague && let Some(p) = self.st.borrow().playing.as_ref().filter(|p| p.source.is_some()) {
             let t = self.ui.global::<Str>();
-            let mut add = |id: &str, label: SharedString| audio.push(Track { id: id.into(), label, detail: t.get_mark_help(), selected: false });
+            let mut add = |id: &str, label: SharedString| audio.push(Track { id: id.into(), label, detail: t.get_mark_help(), selected: false, ..Default::default() });
             if p.spanish != Some(Lang::Latino) { add("mark:lat", t.get_mark_latino()) }
             if p.spanish != Some(Lang::Castellano) { add("mark:es", t.get_mark_castellano()) }
-            audio.push(Track { id: "voice".into(), label: t.get_voice_try(), detail: t.get_voice_try_help(), selected: false });
+            audio.push(Track { id: "voice".into(), label: t.get_voice_try(), detail: t.get_voice_try_help(), selected: false, ..Default::default() });
         }
         g.set_audio(model(audio));
         let subs: Vec<&MpvTrack> = tracks.iter().filter(|t| t.kind == "sub").collect();
-        let mut rows = vec![Track { id: "no".into(), label: self.ui.global::<Str>().get_none(), detail: "".into(), selected: !subs.iter().any(|t| t.selected) }];
+        let mut rows = vec![Track { id: "no".into(), label: self.ui.global::<Str>().get_none(), detail: "".into(), selected: !subs.iter().any(|t| t.selected), ..Default::default() }];
         rows.extend(subs.into_iter().map(line));
         if let Some(p) = &self.st.borrow().playing {
             let mut order: Vec<usize> = (0..p.external.len()).collect();
             order.sort_by_key(|i| p.external[*i].0);
-            rows.extend(order.into_iter().map(|i| Track { id: format!("x{i}").into(), label: self.lang_name(p.external[i].0), detail: "OpenSubtitles".into(), selected: false }));
+            rows.extend(order.into_iter().map(|i| Track { id: format!("x{i}").into(), label: self.lang_name(p.external[i].0), detail: "OpenSubtitles".into(), selected: false, audio: mark(Some(p.external[i].0)), ..Default::default() }));
         }
         // Varias pistas del mismo idioma se numeran para poder distinguirlas.
         let mut seen = std::collections::HashMap::<SharedString, u32>::new();
@@ -665,7 +708,7 @@ impl App {
 
     pub fn pick_subtitle(&self, id: &str) {
         if let Some(i) = id.strip_prefix('x').and_then(|i| i.parse::<usize>().ok()) {
-            let s = { let mut st = self.st.borrow_mut(); let Some(p) = &mut st.playing else { return }; if i >= p.external.len() { return } p.external.remove(i) };
+            let s = { let mut st = self.st.borrow_mut(); let Some(p) = &mut st.playing else { return }; if i >= p.external.len() { return } let s = p.external.remove(i); p.loaded.push(s.clone()); s };
             // Se descarga aparte para no congelar la interfaz.
             let _ = self.player.command_async(&["sub-add", &s.1.url, "select", "OpenSubtitles", &s.1.lang]);
             return;

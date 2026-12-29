@@ -22,7 +22,7 @@
     <!-- Para saber si hay con qué dictar una búsqueda. -->
     <queries><intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent></queries>
     <!-- Los addons de Stremio y los servidores propios pueden no tener https. -->
-    <application android:label="Lumbra" android:icon="@drawable/icon" android:banner="@drawable/icon" android:hasCode="true"
+    <application android:label="Lumbra" android:icon="@drawable/icon" android:banner="@drawable/cartel" android:hasCode="true"
         android:usesCleartextTraffic="true" android:allowBackup="false" android:extractNativeLibs="true" android:theme="@style/Lumbra">
         <activity android:name="android.app.NativeActivity" android:exported="true" android:launchMode="singleTask" android:supportsPictureInPicture="true" android:resizeableActivity="true" android:screenOrientation="user"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
@@ -35,6 +35,12 @@
         </activity>
         <activity android:name=".Escaner" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".Voz" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Widget de «Seguir viendo» y quien abre lo que se pulsa en él. -->
+        <activity android:name=".Abre" android:exported="false" android:taskAffinity="" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver android:name=".Portada" android:exported="false" android:label="Lumbra">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget" />
+        </receiver>
         <service android:name=".Descargas" android:exported="false" android:process=":fondo" android:stopWithTask="false" android:foregroundServiceType="dataSync" />
         <service android:name=".Avisos" android:exported="false" android:process=":avisos" android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>

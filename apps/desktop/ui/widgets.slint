@@ -1,5 +1,5 @@
 import { Theme, Icons } from "theme.slint";
-import { Tag } from "backend.slint";
+import { Tag, Face, Flag } from "backend.slint";
 
 export component Icon inherits Path {
     in property <string> path;
@@ -7,6 +7,42 @@ export component Icon inherits Path {
     width: 22px; height: self.width;
     viewbox-width: 24; viewbox-height: 24;
     commands: root.path; fill: root.tint; stroke-width: 0px; fill-rule: evenodd;
+}
+
+// Nota de IMDb sobre una carátula.
+export component Score inherits Rectangle {
+    in property <string> rating;
+    width: note.preferred-width + 14px; height: 23px; border-radius: 8px; background: #0b0a0cd0;
+    note := Text { text: "★ " + root.rating; color: Theme.gold; font-size: 12px; font-weight: 700; }
+}
+
+// Reparto: caras, nombres y personajes en una tira que se desplaza de lado.
+export component Faces inherits Rectangle {
+    in property <[Face]> faces;
+    // La elegida con el teclado o el mando; -1 si ninguna.
+    in property <int> pick: -1;
+    // Margen a los lados: la tira llega hasta el borde.
+    in property <length> edge;
+    callback chosen(int);
+    property <length> step: 98px;
+    height: 138px; clip: true;
+    changed pick => { if (root.pick >= 0) { strip.content-x = min(0px, max(-root.pick * root.step + (strip.width - root.step) / 2, strip.width - strip.content-width)); } }
+    strip := Flickable {
+        content-width: max(self.width, 2 * root.edge + root.faces.length * root.step); content-height: self.height;
+        for f[i] in root.faces: Rectangle {
+            x: root.edge + i * root.step; y: 0; width: root.step - 8px;
+            accessible-role: button; accessible-label: f.name + (f.role == "" ? "" : ", " + f.role); accessible-action-default => { root.chosen(i); }
+            Rectangle { y: 0; width: 80px; height: 80px; border-radius: 40px; background: Theme.accent; opacity: root.pick == i ? 1 : face.has-hover ? 0.5 : 0; }
+            Rectangle {
+                y: 4px; width: 72px; height: 72px; border-radius: 36px; clip: true; background: Theme.raised;
+                Text { text: f.letter; color: Theme.muted; font-size: 26px; font-weight: 700; }
+                Image { width: 100%; height: 100%; source: f.image; image-fit: cover; vertical-alignment: top; }
+            }
+            Text { x: 0; y: 84px; width: parent.width; height: 34px; text: f.name; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: top; wrap: word-wrap; overflow: elide; }
+            Text { x: 0; y: 119px; width: parent.width; text: f.role; color: Theme.muted; font-size: 11px; horizontal-alignment: center; overflow: elide; }
+            face := TouchArea { mouse-cursor: pointer; clicked => { root.chosen(i); } }
+        }
+    }
 }
 
 export component RoundButton inherits Rectangle {
@@ -70,6 +106,33 @@ export component Chip inherits Rectangle {
 }
 
 // tone: 0 neutro, 1 idioma preferido, 2 otro idioma, 3 calidad
+component FlagMark inherits Rectangle {
+    in property <Flag> flag;
+    in property <length> size;
+    property <bool> drawn: flag.image.width > 0;
+    width: (drawn ? size : 0px) + (flag.text == "" ? 0px : words.preferred-width + (drawn ? 4px : 0px)); height: size;
+    accessible-role: image; accessible-label: flag.name == "" ? flag.text : flag.name;
+    if drawn: Rectangle {
+        x: 0; width: root.size; height: root.size; border-radius: self.width / 2; background: flag.mine ? Theme.text : transparent;
+        Image { source: flag.image; width: parent.width - (flag.mine ? 4px : 2px); height: self.width; }
+    }
+    words := Text { x: parent.width - self.width; text: flag.text; color: Theme.text; font-size: root.size * 0.58; font-weight: 700; }
+}
+// Banderas de los idiomas: las del altavoz son de audio y las del bocadillo, de subtítulos.
+export component Flags inherits HorizontalLayout {
+    in property <[Flag]> audio;
+    in property <[Flag]> subs;
+    in property <length> size: 22px;
+    // Sin altavoz ni bocadillo, cuando ya se sabe de qué son.
+    in property <bool> bare;
+    spacing: 5px;
+    if root.audio.length > 0 && !root.bare: Rectangle { width: root.size * 0.8; Icon { path: Icons.sound; width: parent.width; tint: Theme.muted; } }
+    for f in root.audio: Rectangle { width: am.width; am := FlagMark { flag: f; size: root.size; } }
+    if root.audio.length > 0 && root.subs.length > 0: Rectangle { width: 4px; }
+    if root.subs.length > 0 && !root.bare: Rectangle { width: root.size * 0.86; Icon { path: Icons.tracks; width: parent.width; tint: Theme.muted; } }
+    for f in root.subs: Rectangle { width: sm.width; sm := FlagMark { flag: f; size: root.size; } }
+}
+
 export component Badge inherits Rectangle {
     in property <Tag> tag;
     height: 24px;

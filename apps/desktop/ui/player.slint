@@ -1,13 +1,15 @@
 import { Theme, Icons } from "theme.slint";
-import { Icon, RoundButton, Button, Spinner } from "widgets.slint";
+import { Icon, RoundButton, Button, Spinner, Flags } from "widgets.slint";
 import { ListView } from "std-widgets.slint";
-import { Ui, Playback, Track, Cast, Sources } from "backend.slint";
+import { Ui, Playback, Track, Cast, Room, Sources } from "backend.slint";
 
 export component TrackList inherits Rectangle {
     in property <string> title;
     in property <[Track]> tracks;
     in property <int> pick;
     in property <bool> active;
+    // Lista de fuentes: distingue el audio de los subtítulos.
+    in property <bool> both;
     callback picked(string);
     changed pick => { list.content-y = min(0px, max(-root.pick * 50px + (list.visible-height - 50px) / 2, list.visible-height - tracks.length * 50px)); }
     Text { x: 12px; y: 0; text: root.title; color: Theme.ember; font-size: 15px; font-weight: 800; }
@@ -16,8 +18,9 @@ export component TrackList inherits Rectangle {
         for t[i] in root.tracks: Rectangle {
             height: 50px; border-radius: 12px;
             background: root.active && root.pick == i ? #ffffff26 : ta.has-hover ? #ffffff14 : transparent;
-            Text { x: 14px; y: t.detail == "" ? (parent.height - self.height) / 2 : 7px; width: parent.width - 28px; text: t.label; color: t.selected ? Theme.gold : Theme.text; font-size: 15px; font-weight: t.selected ? 700 : 500; overflow: elide; }
+            Text { x: 14px; y: t.detail == "" ? (parent.height - self.height) / 2 : 7px; width: parent.width - 28px - (langs.preferred-width > 0px ? langs.preferred-width + 8px : 0px); text: t.label; color: t.selected ? Theme.gold : Theme.text; font-size: 15px; font-weight: t.selected ? 700 : 500; overflow: elide; }
             Text { x: 14px; y: 28px; width: parent.width - 28px; text: t.detail; color: Theme.muted; font-size: 12px; overflow: elide; }
+            langs := Flags { x: parent.width - self.width - 14px; y: 8px; width: self.preferred-width; height: 20px; size: 20px; bare: !root.both; audio: t.audio; subs: t.subs; }
             ta := TouchArea { mouse-cursor: pointer; clicked => { root.picked(t.id); } }
         }
     }
@@ -28,7 +31,7 @@ export component PlayerPage inherits Rectangle {
     property <bool> panel; property <int> side; property <int> pick;
     property <bool> shown: Ui.controls || Playback.paused || panel || (Playback.tv != "" && !Ui.floating);
     init => { scope.focus(); Ui.user-active(); }
-    property <bool> covered: Cast.open;
+    property <bool> covered: Cast.open || Room.open;
     changed covered => { if (!self.covered) { scope.focus(); } }
     pure function count() -> int { return side == 0 ? Playback.audio.length : side == 1 ? Playback.subtitles.length : side == 2 ? Playback.tweaks.length : Playback.sources.length; }
     pure function under() -> float { return clamp(seek.mouse-x / seek.width, 0, 1) * Playback.duration; }
@@ -55,6 +58,11 @@ export component PlayerPage inherits Rectangle {
             if (Playback.skip != "" && e.text == Key.Return) { Playback.skip-now(); return accept; }
             if (e.text == Key.Escape || e.text == Key.Backspace || e.text == Key.Back) { Ui.back(); return accept; }
             if (e.text == " " || e.text == Key.Return) { Playback.toggle(); return accept; }
+            // Teclas de vídeo del mando.
+            if (e.text == Key.F13 || (e.text == Key.F18 && Playback.paused) || (e.text == Key.F19 && !Playback.paused)) { Playback.toggle(); return accept; }
+            if (e.text == Key.F14) { Playback.seek-by(-30); return accept; }
+            if (e.text == Key.F15) { Playback.seek-by(30); return accept; }
+            if (e.text == Key.F16) { if (Playback.has-next) { Playback.next(); } return accept; }
             if (e.text == Key.LeftArrow) { Playback.seek-by(-10); return accept; }
             if (e.text == Key.RightArrow) { Playback.seek-by(10); return accept; }
             if (e.text == Key.UpArrow) { Playback.set-volume(min(100, Playback.volume + 5)); return accept; }
@@ -158,7 +166,7 @@ export component PlayerPage inherits Rectangle {
         TouchArea {}
         if root.side == 3: TrackList {
             x: 20px; y: 20px; width: parent.width - 40px; height: parent.height - 40px; active: true; pick: root.pick; tracks: Playback.sources;
-            title: Sources.loading ? @tr("Buscando fuentes…") : @tr("Cambiar de fuente"); picked(id) => { root.panel = false; Playback.pick-source(id); }
+            title: Sources.loading ? @tr("Buscando fuentes…") : @tr("Cambiar de fuente"); both: true; picked(id) => { root.panel = false; Playback.pick-source(id); }
         }
         if root.side < 3: HorizontalLayout {
             padding: 20px; spacing: 20px;

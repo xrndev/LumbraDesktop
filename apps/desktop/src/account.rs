@@ -46,7 +46,7 @@ impl App {
         let inside = { let st = self.st.borrow(); st.profile == p.id && !st.locked };
         if p.locked && !inside { self.ask(Ask::Enter(p.id), &p.name) } else { self.enter(p.id) }
     }
-    fn enter(self: &Rc<Self>, id: i64) {
+    pub fn enter(self: &Rc<Self>, id: i64) {
         { let mut st = self.st.borrow_mut(); st.profile = id; st.locked = false; }
         let _ = self.store.set_setting(1, "active-profile", &id);
         self.load_profile();
@@ -123,6 +123,7 @@ impl App {
             Key::Rows => { self.show_rows(); self.ui.global::<Services>().set_open(true) }
             Key::Backup => self.save_backup(),
             Key::Give => self.give_copy(),
+            Key::Room => self.open_room(),
             Key::Take => self.open_take(),
             Key::Guide => self.open_guide(),
             Key::Report => self.show_report(),
@@ -143,7 +144,7 @@ impl App {
             Key::Wifi => { self.turn_flag(crate::offline::WIFI); self.next_download() }
             Key::Clean => { self.turn_flag(crate::offline::CLEAN); self.clean_downloads() }
             Key::Account | Key::Password | Key::Delete => self.account_action(key),
-            Key::Logout => if self.sure(key) { self.account_action(key) },
+            Key::Logout if self.sure(key) => self.account_action(key),
             _ => {}
         }
         self.show_settings();
