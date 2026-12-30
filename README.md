@@ -34,7 +34,6 @@ Reproductor de películas y series rápido, oscuro y nativo. Está escrito en Ru
 - Sagas de cine en orden
 - Trae lo guardado y lo visto de Stremio, IMDb y Letterboxd
 - Límite de tiempo diario en los perfiles infantiles
-- Real-Debrid, TorBox, Premiumize y AllDebrid
 - Reconoce más de 50 idiomas en audio y subtítulos. Separa variantes como el portugués de Brasil y el de Portugal o el español castellano y el latino, que también distingue por la voz sin enviar el audio a ningún sitio (descarga opcional)
 - Filtros por idioma, resolución, tamaño y caché
 - Vídeo con libmpv y decodificación por hardware
